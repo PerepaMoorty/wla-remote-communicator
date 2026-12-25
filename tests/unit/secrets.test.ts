@@ -34,3 +34,11 @@ test("leaves ordinary text alone", () => {
     assert.deepEqual(removeSecrets(line), { text: line, found: 0 });
   }
 });
+
+test("odd or hostile text is scanned quickly", () => {
+  for (const piece of ["a-", "a.", "eyJaaaaaaaaaaaa-", "password ", "a://b:", "sk-", "-----BEGIN PRIVATE KEY-----"]) {
+    const start = performance.now();
+    removeSecrets(piece.repeat(Math.ceil(300_000 / piece.length)));
+    assert.ok(performance.now() - start < 2_000, `slow for ${piece}`);
+  }
+});
