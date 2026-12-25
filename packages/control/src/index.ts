@@ -1,0 +1,64 @@
+import { join } from "node:path";
+import { createKeys, dataFolders, listen, loadConfig, openVault, type Connection, type Handlers, type Incoming, type PipeServer } from "@wla/shared";
+import { agentCalls } from "./agent-calls.ts";
+import { Control, type Links } from "./control.ts";
+import { openDatabase } from "./database.ts";
+import { openGmail } from "./gmail.ts";
+import { countUse, getPattern, savePattern } from "./patterns.ts";
+import { permissionProblem } from "./permission-check.ts";
+
+const folders = dataFolders();
+const config = loadConfig(folders.config);
+createKeys(folders.keys);
+const db = openDatabase(folders.control);
+const gmail = openGmail({ folder: folders.control, vault: openVault(folders.control), db, accounts: config.gmailAccounts });
+const patterns = {
+  get: (account: string, kind: string) => getPattern(db, account, kind),
+  save: (account: string, kind: string, notes: string) => savePattern(db, account, kind, notes),
+  countUse: (account: string, kind: string) => countUse(db, account, kind),
+};
+
+let server: PipeServer | undefined;
+/** Lets `link.method(params)` call the process on the other end of the pipe. */
+const calls = (connection: Connection | undefined): any =>
+  connection && new Proxy({}, { get: (_, method) => (params: unknown) => connection.call(String(method), params) });
+let whatsappOnline = false;
+const links: Links = {
+  bridge: () => (whatsappOnline ? calls(server?.get("bridge")) : undefined),
+  agent: () => calls(server?.get("agent")),
+  runner: (internet) => calls(server?.get(internet ? "runner-net" : "runner")),
+  desktop: () => calls(server?.get("desktop")),
+};
+
+const control = new Control({ db, config, folders, links, problem: () => permissionProblem(folders) });
+await control.tools.addStarterTools(join(import.meta.dirname, "..", "..", "..", "starter-tools"));
+control.recover();
+
+const bridgeCalls: Handlers = {
+  incoming: (message: Incoming) => control.receive(message),
+  backlogFinished: () => control.backlogFinished(),
+  online({ connected }: { connected: boolean }) {
+    whatsappOnline = connected;
+    control.bridgeOnline(connected);
+    if (!connected) void links.desktop()?.notify({ title: "Laptop agent", text: "WhatsApp is not connected. If it does not come back, pair it again." }).catch(() => {});
+  },
+};
+const fromAgent = agentCalls(control, links, gmail, patterns);
+
+server = await listen({
+  keys: folders.keys,
+  // Only the bridge may bring in messages, and only the agent may ask for actions
+  handlers: (role) => (role === "bridge" ? bridgeCalls : role === "agent" ? fromAgent : {}),
+  onConnect: (role) => {
+    console.log(`${role} connected`);
+    if (role === "agent") control.pump();
+  },
+  onDisconnect: (role) => {
+    console.log(`${role} disconnected`);
+    if (role === "agent") control.agentGone();
+    if (role === "bridge") bridgeCalls.online!({ connected: false });
+  },
+  onRefused: (reason) => control.log.write({ event: "blocked", tool: "connection", detail: { reason } }),
+});
+setInterval(() => control.tick(), 1_000);
+console.log(control.stopped ? "control is running, but stopped by #ai stop" : "control is running");

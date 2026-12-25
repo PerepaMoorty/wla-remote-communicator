@@ -1,0 +1,45 @@
+import type { LaptopStatus } from "@wla/shared";
+
+export type Command =
+  | { name: "help" | "status" | "stop" | "tools" | "tool report" | "undo" }
+  | { name: "log"; period: string }
+  | { name: "tool"; action: "describe" | "disable" | "restore" | "previous"; tool: string };
+
+/** Recognises the exact commands that run without Claude. Anything else returns null and goes to the agent. */
+export function readCommand(text: string): Command | null {
+  const words = text.toLowerCase().replace(/[.!?\s]+$/, "").replace(/\s+/g, " ").trim();
+  if (words === "" || words === "help") return { name: "help" };
+  if (/^(?:please )?stop(?: now| everything| all)?$/.test(words)) return { name: "stop" };
+  if (/^(?:laptop |system )?status$/.test(words)) return { name: "status" };
+  if (/^(?:show |list )?(?:me )?(?:my |the |saved )?(?:saved )?tools$/.test(words)) return { name: "tools" };
+  if (/^(?:show )?(?:my )?tools? report$/.test(words)) return { name: "tool report" };
+  if (words === "undo") return { name: "undo" };
+  const log = /^what (?:did|have) you (?:do|done)(?: (.+))?$/.exec(words) ?? /^(?:show )?(?:the |my )?log(?: (?:for )?(.+))?$/.exec(words);
+  if (log) return { name: "log", period: log[1] ?? "today" };
+  const tool = /^(describe|disable|restore|enable)(?: the)? tool ([a-z0-9][a-z0-9-]*)$/.exec(words);
+  if (tool) return { name: "tool", action: tool[1] === "enable" ? "restore" : (tool[1] as "describe"), tool: tool[2]! };
+  const previous = /^(?:restore|use) (?:the )?(?:previous|old) version of(?: the)?(?: tool)? ([a-z0-9][a-z0-9-]*)$/.exec(words);
+  return previous ? { name: "tool", action: "previous", tool: previous[1]! } : null;
+}
+
+export const HELP = `Send a request like these:
+#ai status
+#ai send the invoice PDF that mentions "Flint"
+#ai draft a mail from work to Ravi saying the session moves to Friday
+#ai convert the agenda Word file to PDF
+#ai what did you do today?
+#ai show my tools
+#ai undo (restores the last file I replaced)
+#ai stop (halts everything until you restart me at the laptop)
+Or send a voice note that begins with "agent".`;
+
+export function showStatus(status: LaptopStatus): string {
+  const lines = [
+    `CPU ${Math.round(status.cpuPercent)}%`,
+    `Memory ${status.memory.usedGB.toFixed(1)} of ${status.memory.totalGB.toFixed(1)} GB used`,
+    ...status.disks.map((disk) => `Disk ${disk.drive} ${Math.round(disk.freeGB)} of ${Math.round(disk.totalGB)} GB free`),
+    status.battery ? `Battery ${status.battery.percent}%${status.battery.charging ? ", charging" : ""}` : "Battery: none found",
+    `Open: ${status.apps.length ? status.apps.join(", ") : "no applications"}`,
+  ];
+  return lines.join("\n");
+}
