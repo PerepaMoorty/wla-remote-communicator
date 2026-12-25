@@ -6,3 +6,4 @@ export * from "./paths.ts";
 export * from "./pipe.ts";
 export * from "./secrets.ts";
 export * from "./protocol.ts";
+export * from "./vault.ts";
