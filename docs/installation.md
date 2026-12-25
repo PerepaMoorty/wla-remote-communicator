@@ -158,6 +158,8 @@ Send yourself on WhatsApp:
 
 ## Known limits
 
+- The `agent` program must reach the internet to talk to Claude. Its rules stop Claude from sending your files elsewhere, but Windows would not stop the program itself if someone took it over.
+- Text in the log that is marked `"by":"agent"` is what the agent says about itself. Rows marked `"by":"control"` are what was really asked of the laptop.
 - USB sticks formatted as FAT or exFAT have no permissions, so any account on the laptop can read them.
 - The service accounts can still create new, empty folders directly in `C:\`.
 - `Windows`, `Program Files` and `ProgramData` are not closed to these accounts, because programs need them. The agent's own path checks refuse them.
