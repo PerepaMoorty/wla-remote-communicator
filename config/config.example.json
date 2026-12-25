@@ -1,0 +1,19 @@
+{
+  "marker": "#ai",
+  "voiceKeyword": "agent",
+  "expiryHours": 72,
+  "replyTimeoutHours": 24,
+  "approvalHours": 24,
+  "checkInMinutes": 15,
+  "progressEveryMinutes": 5,
+  "maxResults": 5,
+  "backupDays": 30,
+  "allowedRoots": ["C:\\Users\\<me>\\Documents"],
+  "outputFolder": "C:\\Users\\<me>\\Documents\\Agent Output",
+  "securedPaths": ["C:\\Users\\<me>\\Documents\\Bank", "C:\\Users\\<me>\\Documents\\Identity"],
+  "securedPatterns": ["*passport*", "*aadhaar*"],
+  "gmailAccounts": [{ "alias": "work", "address": "me@example.com" }],
+  "allowedApps": [{ "name": "Notepad", "path": "C:\\Windows\\System32\\notepad.exe" }],
+  "runner": { "minutes": 10, "memoryGB": 4, "diskGB": 2, "fixAttempts": 3 },
+  "models": { "main": "claude-haiku-5-5", "coding": "claude-sonnet-5-6" }
+}

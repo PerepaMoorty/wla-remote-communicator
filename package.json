@@ -9,8 +9,9 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test",
-    "typecheck": "tsc"
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc",
+    "schema": "node scripts/write-schema.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
