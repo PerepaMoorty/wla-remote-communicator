@@ -2,7 +2,7 @@
 
 **Date:** 25 December 2026
 **Answers:** M0 question 4
-**Status:** Proposed
+**Status:** Accepted, 26 December 2026
 
 ## Answer
 
@@ -23,7 +23,7 @@ Tested with Python 3.14.11 installed for all users.
 | Create a scheduled task | **Allowed** | Blocked |
 | Read and write its own job folder | Works | Works |
 
-The container also blocked connections when run from an account with no firewall rule, so the two are independent.
+The container also blocked connections when run from an account with no firewall rule. The reverse is not true: the firewall rule used in this test did **not** stop a container that was given internet access. What keeps a job offline is that its container is not given that access.
 
 ## Limits
 
@@ -41,9 +41,15 @@ A Windows job object, applied while the program is still paused, handled these c
 - `C:\` and folders created in it, such as `C:\dev`, are open to every account by default. The agent account does not run in a container, so M2 must close these to it.
 - A new account has no stored web certificates, so HTTPS from Python needs its own certificate list.
 
-## Not tested yet
+## Tested later, with the finished runner
+
+`tests/security/runner-isolation.test.ts` and `runner-limits.test.ts` run real jobs. These work:
 
 - The container and the job object together
-- The base packages, such as `pandas` and `Pillow`, inside the container
-- Filling the disk: job objects do not limit disk use, so the runner has to check the folder size (ST-12)
-- Approved internet access from inside a container
+- The base packages inside the container
+- Stopping a job that fills the disk (ST-12). Job objects do not limit disk use, so the launcher measures it
+- Approved internet access. Such a job could also reach the router at home, so `setup-accounts.ps1` now blocks home network addresses for `wla-run-net`
+
+## Not tested yet
+
+- Whether the two firewall rules in `setup-accounts.ps1`, which now name app containers too, really reach programs in a container. Microsoft does not describe this case, and testing needs administrator rights

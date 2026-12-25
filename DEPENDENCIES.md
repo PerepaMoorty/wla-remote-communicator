@@ -24,3 +24,18 @@ Python packages of the agent, with hashes in `packages/agent/python/requirements
 | `python-docx`, `python-pptx`, `reportlab` | 1.2.0, 1.0.2, 5.1.3 | Tests only: they make the invented documents |
 
 Install scripts are switched off in `.npmrc`, so a package cannot run code while it is being installed.
+
+## Python packages for jobs in the runner
+
+Pinned with their hashes, and with the packages they need themselves, in `packages/runner/requirements.txt`. Every version was at least a week old when chosen.
+
+| Package | Version | Why it is needed |
+| --- | --- | --- |
+| `pypdf` | 7.4.1 | Reads, merges and splits PDFs |
+| `python-docx` | 1.2.0 | Reads and writes Word documents |
+| `openpyxl` | 3.1.5 | Reads and writes Excel workbooks |
+| `pandas` | 3.1.2 | Works with tables |
+| `pillow` | 13.0.0 | Converts and resizes images |
+| `matplotlib` | 3.11.2 | Draws charts |
+| `certifi` | 2026.11.20 | Website certificates; containers cannot use the ones in Windows |
+| LibreOffice | 26.2.7 | Turns Word documents into PDF; not a Python package, see `docs/decisions/0003-word-to-pdf.md` |
