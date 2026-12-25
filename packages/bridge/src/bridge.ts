@@ -1,4 +1,4 @@
-import { extractMessageContent, type makeWASocket } from "baileys";
+import { DisconnectReason, extractMessageContent, type makeWASocket } from "baileys";
 import { stayConnected, type Folders, type Outgoing } from "@wla/shared";
 import { makeDelivery } from "./delivery.ts";
 import { readMessage } from "./filter.ts";
@@ -40,6 +40,8 @@ export function startBridge(options: {
     backlogFinished: delivery.backlogFinished,
     notLinked: () => log("WhatsApp asks for pairing again"),
     async stopped(code) {
+      // "Replaced" means that another program used the same session; the link itself still works
+      if (code !== DisconnectReason.connectionReplaced) session.markEnded();
       log(`WhatsApp ended the link (code ${code}). Pair again at the laptop: node packages/bridge/src/pair.ts`);
       await Promise.race([delivery.setOnline(false), new Promise((done) => setTimeout(done, 2_000))]);
       options.onStopped();

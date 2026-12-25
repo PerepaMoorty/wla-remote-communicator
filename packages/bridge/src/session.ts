@@ -50,7 +50,9 @@ export function openSession({ db, name, seal, unseal }: Store) {
     state,
     saveCreds: () => void upsert.run(name("creds"), seal(creds)),
     /** True once pairing has finished; before that there is a number but no signed account. */
-    linked: () => !!creds.me && !!creds.account,
+    linked: () => !!creds.me && !!creds.account && !read("ended"),
+    /** WhatsApp ended the link. Connecting again with it could put my number at risk, so only a new pairing helps. */
+    markEnded: () => void upsert.run(name("ended"), seal(true)),
   };
 }
 
