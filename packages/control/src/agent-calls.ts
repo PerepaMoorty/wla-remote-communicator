@@ -1,4 +1,4 @@
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 import {
   hashFile, hashFolder, isInside, isRunnableType, realPath, sha256, ShownError,
   type AgentCalls, type Draft, type EmailSample, type Handlers, type JobResult, type Outgoing,
@@ -70,14 +70,18 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
   /** What a program with internet access gets to see, as it really is in its folder. */
   async function jobContents(requestId: string, job: string) {
     const { inputs = {} } = JSON.parse(readFileSync(join(job, "input.json"), "utf8")) as { inputs?: unknown };
-    const folder = join(job, "in");
-    const files = existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory()).map((entry) => entry.name) : [];
+    const files = readdirSync(job, { recursive: true, withFileTypes: true })
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => relative(job, join(entry.parentPath, entry.name)).replaceAll("\\", "/"))
+      .filter((name) => !["main.py", "input.json"].includes(name) && !/^(out|tmp|packages)\//.test(name));
     if (files.length) control.markPrivate(requestId);
     const given = oneLine(JSON.stringify(inputs));
+    const extra = packageNames(job);
     return {
       hash: await hashFolder(job, ["out", "tmp"]),
       inputs: JSON.stringify(inputs),
-      text: `Files it can read: ${files.map(oneLine).join(", ") || "none"}\nInputs: ${given === "{}" ? "none" : given.length > 1_000 ? `${given.slice(0, 1_000)}… and ${given.length - 1_000} more characters` : given}` +
+      text: `Files it can read: ${files.map((name) => oneLine(name.replace(/^in\//, ""))).join(", ") || "none"}\nInputs: ${given === "{}" ? "none" : given}` +
+        (extra.length ? `\nExtra packages: ${extra.join(", ")}` : "") +
         (control.request(requestId)?.private_read ? `\n${PRIVATE_WARNING}` : ""),
     };
   }
@@ -245,14 +249,14 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
     async saveTool({ requestId, folder, replaces }) {
       const staged = await control.tools.stage(jobFolder(requestId, folder));
       const { name, description, internet, inputs } = staged.manifest;
-      const packages = existsSync(join(staged.folder, "packages")) ? readdirSync(join(staged.folder, "packages")).filter((entry) => entry.endsWith(".dist-info")).map((entry) => entry.slice(0, -10)) : [];
+      const packages = packageNames(staged.folder);
       try {
         const existing = control.tools.current(name);
         if (existing && replaces !== name) throw new ShownError(`A tool called ${name} already exists. Extend it, or use another name.`);
         if (replaces && !existing) throw new ShownError(`There is no saved tool called ${replaces}`);
         const answer = await control.approve(requestId, async () => ({
           action: { kind: "tool", name, version: staged.version, hash: await hashFolder(staged.folder) },
-          text: `${existing ? `Replace the tool ${name} (version ${existing.version}) with a new version` : `Save this as a tool, so it is faster next time: ${name}`}\nWhat it does: ${oneLine(description)}\nIt asks for: ${Object.entries(inputs).map(([input, { description: about }]) => oneLine(`${input}${about ? ` (${about})` : ""}`)).join("; ") || "nothing"}\n${packages.length ? `Extra packages: ${packages.map(oneLine).join(", ")}\n` : ""}Uses the internet: ${internet ? "yes" : "no"}${existing ? "\nThe old version is kept." : ""}`,
+          text: `${existing ? `Replace the tool ${name} (version ${existing.version}) with a new version` : `Save this as a tool, so it is faster next time: ${name}`}\nWhat it does: ${oneLine(description)}\nIt asks for: ${Object.entries(inputs).map(([input, { description: about }]) => oneLine(`${input}${about ? ` (${about})` : ""}`)).join("; ") || "nothing"}\n${packages.length ? `Extra packages: ${packages.join(", ")}\n` : ""}Uses the internet: ${internet ? "yes" : "no"}${existing ? "\nThe old version is kept." : ""}`,
         }));
         if (answer.approved) {
           control.markChanging(requestId);
@@ -310,6 +314,10 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
 }
 
 const PRIVATE_WARNING = "This request has already read your files or emails, so check that nothing private is in that text.";
+
+/** "name-version" of each package that was added to a job or tool. */
+const packageNames = (folder: string) =>
+  existsSync(join(folder, "packages")) ? readdirSync(join(folder, "packages")).filter((entry) => entry.endsWith(".dist-info")).map((entry) => oneLine(entry.slice(0, -10))) : [];
 
 const failed = (problem: string): JobResult => ({ ok: false, text: "", outputs: [], problem });
 

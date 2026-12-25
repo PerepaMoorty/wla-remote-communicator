@@ -2,7 +2,7 @@ import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
-  afterKeyword, canonicalJson, readMarker, removeSecrets, sha256, ShownError,
+  afterKeyword, canonicalJson, readMarker, realPath, removeSecrets, sha256, ShownError,
   type AgentHandlers, type Answer, type BridgeHandlers, type Config, type DesktopHandlers, type Folders, type Incoming,
   type Route, type RunnerHandlers, type RunResult,
 } from "@wla/shared";
@@ -582,7 +582,7 @@ export class Control {
 
   /** Remembers files that the agent made or changed, because opening one could contact a website. */
   rememberFile(path: string): void {
-    this.#seen(`made:${path.toLowerCase()}`);
+    this.#seen(`made:${(existsSync(path) ? realPath(path) : path).toLowerCase()}`);
   }
   madeByAgent(path: string): boolean {
     return this.#seen(`made:${path.toLowerCase()}`, false);

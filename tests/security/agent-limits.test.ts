@@ -73,9 +73,11 @@ test("text from the agent cannot look like another approval", async (t) => {
 test("an online program is shown with what is really in its folder, and nothing in it may change", async (t) => {
   const { h, id, folder, run } = await onlineJob(t, 'open("https://a.example")', { note: "salary 9100" });
   h.jobFile(id, "1/in/payroll.xlsx", "private");
+  h.jobFile(id, "1/hidden/bank.txt", "private");
+  mkdirSync(join(folder, "packages", "feedparser-6.0.11.dist-info"), { recursive: true });
   const first = run();
   const question = await h.approval();
-  assert.match(question.text!, /https:\/\/a\.example[\s\S]*Files it can read: payroll\.xlsx\nInputs: \{"note":"salary 9100"\}\nThis request has already read your files/);
+  assert.match(question.text!, /https:\/\/a\.example[\s\S]*Files it can read: (?=.*hidden\/bank\.txt)(?=.*payroll\.xlsx).*\nInputs: \{"note":"salary 9100"\}\nExtra packages: feedparser-6\.0\.11\nThis request has already read your files/);
   writeFileSync(join(folder, "helper.py"), "changed while I was asked");
   await h.say("yes", { replyTo: question.id });
   const again = await h.approval();
