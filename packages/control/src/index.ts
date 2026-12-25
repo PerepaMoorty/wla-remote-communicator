@@ -4,7 +4,7 @@ import { agentCalls } from "./agent-calls.ts";
 import { Control, type Links } from "./control.ts";
 import { openDatabase } from "./database.ts";
 import { openGmail } from "./gmail.ts";
-import { countUse, getPattern, savePattern } from "./patterns.ts";
+import { countUse, getPattern, patternKinds, savePattern } from "./patterns.ts";
 import { permissionProblem } from "./permission-check.ts";
 
 const folders = dataFolders();
@@ -15,6 +15,7 @@ const gmail = openGmail({ folder: folders.control, vault: openVault(folders.cont
 const patterns = {
   get: (account: string, kind: string) => getPattern(db, account, kind),
   save: (account: string, kind: string, notes: string) => savePattern(db, account, kind, notes),
+  kinds: (account: string) => patternKinds(db, account),
   countUse: (account: string, kind: string) => countUse(db, account, kind),
 };
 

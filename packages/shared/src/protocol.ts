@@ -1,3 +1,5 @@
+import type { ToolManifest } from "./manifest.ts";
+
 // What each process may ask of another. Every message goes through control, which approves and logs it.
 
 // ---------- bridge -> control ----------
@@ -36,7 +38,7 @@ export type RunRequest = {
   context: string | null; // short record of the task this follows up
   privateRead: boolean; // carried over from the task this follows up
 };
-export type RunResult = { ok: boolean; text: string; summary: string; route: Route; tokens: number; failedStep: string | null };
+export type RunResult = { ok: boolean; text: string; summary: string; route: Route; tokens: number; failedStep: string | null; limitedUntil?: string }; // limitedUntil: the Claude plan limit was reached; run it again then
 export type AgentHandlers = {
   run: (request: RunRequest) => RunResult;
   abort: (p: { requestId: string }) => void;
@@ -47,15 +49,6 @@ export type AgentHandlers = {
 export type FileRef = { path: string; name: string };
 export type JobOutput = { name: string; path: string; size: number };
 export type JobResult = { ok: boolean; text: string; outputs: JobOutput[]; problem: string | null };
-export type ToolManifest = {
-  name: string;
-  description: string;
-  examples: string[];
-  inputs: Record<string, { type: "string" | "number" | "boolean" | "file" | "file[]"; description?: string; enum?: string[]; default?: string | number | boolean; accept?: string[]; min?: number; optional?: boolean }>;
-  output: { type: "file" | "files" | "text"; extension?: string };
-  internet: boolean;
-  builtFor: string;
-};
 export type ToolSummary = { name: string; version: number; description: string; examples: string[]; inputs: ToolManifest["inputs"]; internet: boolean };
 export type EmailSample = { id: string; date: string; to: string; subject: string; text: string };
 export type Draft = { draftId: string; account: string; to: string; subject: string; body: string };
@@ -92,9 +85,9 @@ export type AgentCalls = {
 
   findSentEmails: (p: { requestId: string; account: string; query: string }) => EmailSample[];
   emailAccounts: () => string[];
-  getPattern: (p: { account: string; kind: string }) => { notes: string; fresh: boolean; uses: number } | null;
+  getPattern: (p: { requestId: string; account: string; kind: string }) => { pattern: { notes: string; fresh: boolean } | null; otherKinds: string[] };
   savePattern: (p: { requestId: string; account: string; kind: string; notes: string }) => void;
-  createDraft: (p: { requestId: string; account: string; to: string; subject: string; body: string; kind?: string }) => Draft;
+  createDraft: (p: { requestId: string; account: string; to: string; subject: string; body: string; kind?: string }) => Draft & { uses: number };
   updateDraft: (p: { requestId: string; draftId: string; to?: string; subject?: string; body?: string }) => Draft;
 
   readLog: (p: { requestId: string; from: string; to: string }) => string;

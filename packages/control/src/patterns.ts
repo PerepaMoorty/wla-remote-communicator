@@ -38,3 +38,9 @@ export function countUse(db: DatabaseSync, account: string, kind: string): numbe
     ON CONFLICT DO UPDATE SET uses = uses + 1 RETURNING uses`).get(...key);
   return Number(row!.uses);
 }
+
+/** The kinds with a saved pattern, because Claude may word the same kind differently next time. */
+export function patternKinds(db: DatabaseSync, account: string): string[] {
+  const [name] = open(db, account, "");
+  return db.prepare("SELECT kind FROM email_patterns WHERE account = ? AND notes IS NOT NULL ORDER BY uses DESC LIMIT 20").all(name).map((row) => String(row.kind));
+}

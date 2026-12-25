@@ -59,7 +59,7 @@ export function setUp(t: TestContext, options: { root?: string; run?: (request: 
   const db = openDatabase(folders.control);
   const control = new Control({ db, config, folders, links, clock: () => time.now });
   const gmail = { accounts: () => ["work"], findSent: async () => [], createDraft: async (p: any) => ({ draftId: "d1", ...p }), updateDraft: async (p: any) => ({ draftId: "d1", account: "work", to: "a@example.com", subject: "s", body: "b", ...p }) };
-  const patterns = { get: () => null, save: () => {}, countUse: () => 1 };
+  const patterns = { get: () => null, save: () => {}, countUse: () => 1, kinds: () => [] };
   const api: any = agentCalls(control, links, gmail, patterns);
   let next = 0;
   const h = {

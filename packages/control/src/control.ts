@@ -69,6 +69,7 @@ export class Control {
   #lastCleanup = 0;
   #voiceBusy = false;
   #problem: () => string | null;
+  #claudePausedUntil = 0; // the Claude plan limit was reached
 
   /** `problem` returns a reason why the agent must not run, such as a failed permission check. */
   constructor(options: { db: DatabaseSync; config: Config; folders: Folders; links: Links; clock?: () => number; problem?: () => string | null }) {
@@ -343,7 +344,7 @@ export class Control {
       this.log.write({ event: "error", tool: "start check", detail: { reason: problem } });
       this.messages.add(null, `I cannot run requests: ${problem}. They stay in the queue.`);
     }
-    const agentReady = !problem && !!this.#links.agent();
+    const agentReady = !problem && !!this.#links.agent() && this.#clock() >= this.#claudePausedUntil;
     if (agentReady && this.db.prepare("SELECT 1 FROM voice_notes LIMIT 1").get()) return void this.#nextVoiceNote();
     for (const row of this.#rows("state = 'queued' ORDER BY sent_at, received_at")) {
       const command = readCommand(row.text);
@@ -374,6 +375,12 @@ export class Control {
         });
       }
       if (this.#tasks.get(row.id) !== task) return; // cancelled meanwhile
+      if (result.limitedUntil && !this.request(row.id)!.changing) {
+        this.#claudePausedUntil = Date.parse(result.limitedUntil);
+        this.db.prepare("UPDATE requests SET state = 'queued', attempts = attempts - 1 WHERE id = ?").run(row.id);
+        this.messages.add(row.id, `The Claude plan limit is reached. I will run this after ${showTime(result.limitedUntil)}. Exact commands such as "status" still work.`);
+        return;
+      }
       this.db.prepare("UPDATE requests SET route = ?, tokens_used = ?, summary = ? WHERE id = ?").run(result.route, result.tokens, result.summary, row.id);
       const changed = result.ok ? "" : `\n${this.#changesText(row.id)}`;
       this.log.write({ requestId: row.id, event: "result", detail: { ok: result.ok, route: result.route, newCode: result.route === "new_code", tokens: result.tokens, seconds: Math.round(this.#worked(task) / 1000), failedStep: result.failedStep } });
@@ -593,7 +600,7 @@ export class Control {
     const changes = this.db.prepare("SELECT text FROM changes WHERE request_id = ?").all(parent.id) as { text: string }[];
     return [
       `Earlier request: ${shorten(parent.text, 500)}`,
-      `Outcome: ${parent.state}. ${shorten(parent.summary ?? "", 1_500)}`,
+      `Outcome: ${parent.state}. ${(parent.summary ?? "").slice(0, 6_000)}`,
       ...changes.map(({ text }) => `Changed: ${text}`),
     ].join("\n");
   }

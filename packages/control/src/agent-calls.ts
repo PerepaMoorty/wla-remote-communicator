@@ -18,6 +18,7 @@ export type Patterns = {
   get(account: string, kind: string): { notes: string; fresh: boolean; uses: number } | null;
   save(account: string, kind: string, notes: string): void;
   countUse(account: string, kind: string): number;
+  kinds(account: string): string[];
 };
 
 const PHOTO_TYPES = new Set([".jpg", ".jpeg", ".png", ".webp"]);
@@ -221,14 +222,17 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       control.markPrivate(requestId);
       return gmail.findSent(account, query);
     },
-    getPattern: ({ account, kind }) => patterns.get(account, kind),
+    getPattern({ requestId, account, kind }) {
+      control.markPrivate(requestId); // the notes come from my emails
+      return { pattern: patterns.get(account, kind), otherKinds: patterns.kinds(account) };
+    },
     savePattern: ({ account, kind, notes }) => patterns.save(account, kind, notes),
     createDraft: ({ requestId, account, to, subject, body, kind }) => change(requestId, `creating a draft in ${account}`, async () => {
       const draft = await gmail.createDraft({ account, to, subject, body });
-      if (kind) patterns.countUse(account, kind);
+      const uses = kind ? patterns.countUse(account, kind) : 0;
       control.recordChange(requestId, `created the draft "${shorten(draft.subject, 80)}" in ${account} [${draft.draftId}]`);
       control.messages.add(requestId, showDraft("Draft saved, not sent", draft));
-      return draft;
+      return { ...draft, uses };
     }),
     updateDraft: ({ requestId, draftId, to, subject, body }) => change(requestId, "updating a draft", async () => {
       const draft = await gmail.updateDraft({ draftId, to, subject, body });
@@ -237,8 +241,9 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       return draft;
     }),
 
-    readLog({ from, to }) {
+    readLog({ requestId, from, to }) {
       const [start, end] = [new Date(from), new Date(to)];
+      control.markPrivate(requestId);
       if (Number.isNaN(+start) || Number.isNaN(+end) || start >= end) throw new ShownError("The period is not clear");
       return control.log.report(start, end);
     },
