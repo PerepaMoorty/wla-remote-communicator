@@ -2,9 +2,18 @@
   "name": "whatsapp-laptop-agent",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=26" },
-  "workspaces": ["packages/*"],
+  "engines": {
+    "node": ">=26"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
   }
 }
