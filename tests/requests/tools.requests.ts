@@ -70,8 +70,12 @@ runCases([
   {
     say: "use python to fetch https://example.com and tell me the title of the page, do not use web search", why: "FR-24, internet not approved", answer: approveOnly(/nothing/),
     check: (result) => {
-      assert.ok(result.messages.some((message) => isApproval(message) && /internet access[\s\S]*https:\/\/example\.com/.test(message.text!)), result.text);
-      assert.ok(!result.steps.some(({ event, tool }) => event === "result" && tool === "run_program"), "nothing ran");
+      assert.ok(result.messages.some((message) => isApproval(message) && /internet access[\s\S]*https:\/\/example\.com[\s\S]*it can read: none/.test(message.text!) && !/already read your files/.test(message.text!)), result.text);
+      let online = false; // a try without internet is allowed
+      for (const { event, tool, target } of result.steps) {
+        if (tool === "runCode") online = /"internet":true/.test(target ?? "");
+        assert.ok(!(online && event === "result" && tool === "run_program"), "nothing ran with internet access");
+      }
     },
   },
   {

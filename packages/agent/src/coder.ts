@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { manifestSchema, removeSecrets, ShownError, type Config, type JobResult, type ToolManifest } from "@wla/shared";
 import { z } from "zod";
@@ -96,12 +96,13 @@ export class Coder {
           const values = checkInputs(manifest.inputs, inputs as InputValues, chosen as InputFiles, (id) => known(id).name);
           await this.#files.fill(job, values, chosen as InputFiles);
           writeFileSync(join(job, "main.py"), code);
-          writeFileSync(join(job, "tool.json"), JSON.stringify(manifest, null, 2));
+          rmSync(join(job, "tool.json"), { force: true }); // the program does not need it, and an approval lists every file here
           if (files.length) await this.#control.privateRead({ requestId: this.#requestId });
           runs++;
           const result = await this.#control.runCode({ requestId: this.#requestId, folder: job, internet, reason: task });
           if (!result.approved) throw new Refused(`The owner did not approve running this${result.comment ? ` and wrote: ${result.comment}` : ""}. Stop.`);
           output = result;
+          writeFileSync(join(job, "tool.json"), JSON.stringify(manifest, null, 2));
           candidate = result.ok ? { job, manifest, replaces: startFrom && manifest.name === startFrom ? startFrom : null } : null;
           const text = removeSecrets(result.text).text.slice(0, 8_000);
           const names = result.outputs.map(({ name, size }) => `${name} (${size} bytes)`).join(", ");
