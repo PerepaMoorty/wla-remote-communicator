@@ -59,11 +59,15 @@ export async function startWorld(t: Pick<TestContext, "after">, options: { gmail
   const bridge = await connect({ role: "bridge", keys: folders.keys, handlers: { send: (message: Outgoing) => { sent.push(message); if (options.verbose) console.log(`\n${message.text}${message.file ? ` [file ${message.file.name} as ${message.file.as}]` : ""}`); } } });
   steps.push(() => bridge.close());
 
-  const env = { ...process.env, WLA_DATA: data, WLA_PYTHON: PYTHON, WLA_MODELS: join(CACHE, "wla-models"), WLA_PACKAGES: join(CACHE, "wla-packages"), WLA_LIBREOFFICE: join(CACHE, "libreoffice") };
+  const env = { ...process.env, WLA_DATA: data, WLA_PYTHON: PYTHON, WLA_MODELS: join(CACHE, "wla-models") };
   const children: ChildProcess[] = [];
+  let output = "";
   for (const [name, ...args] of [["agent"], ["runner"], ["runner", "--net"], ["desktop"]] as [string, ...string[]][]) {
-    const child = spawn(process.execPath, [join(PROJECT, "packages", name, "src", "index.ts"), ...args], { env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
-    for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (text) => options.verbose && process.stderr.write(`[${name}] ${text}`));
+    const child = spawn(process.execPath, [name === "runner" ? join(import.meta.dirname, "runner-process.ts") : join(PROJECT, "packages", name, "src", "index.ts"), ...args], { env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (text) => {
+      output = `${output}[${name}] ${text}`.slice(-5_000);
+      if (options.verbose) process.stderr.write(`[${name}] ${text}`);
+    });
     children.push(child);
   }
   steps.push(() => Promise.all(children.map((child) => new Promise<void>((done) => (child.exitCode !== null ? done() : (child.once("exit", () => done()), child.kill()))))));
@@ -82,7 +86,7 @@ export async function startWorld(t: Pick<TestContext, "after">, options: { gmail
     } finally {
       db.close();
     }
-  });
+  }).catch((error) => { throw new Error(`The first index did not finish: ${error.message}\n${output}`); });
 
   let next = 0;
   async function send(text: string, more: { replyTo?: string; ago?: number; audio?: Buffer } = {}): Promise<string> {

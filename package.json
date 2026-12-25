@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "test": "node --test --test-timeout=300000 \"tests/**/*.test.ts\"",
+    "test:requests": "node --test --test-timeout=900000 \"tests/requests/*.requests.ts\"",
     "typecheck": "tsc",
     "schema": "node scripts/write-schema.ts"
   },

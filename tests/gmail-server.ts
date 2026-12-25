@@ -51,7 +51,13 @@ export async function gmailServer(t: Pick<TestContext, "after">) {
         const to = /(?<!-)to:\(([^)]*)\)/.exec(q)?.[1];
         if (without && people.includes(without)) return false;
         if (to) return to.split(" ").every((word) => people.includes(word));
-        return JSON.stringify(message.payload.headers).toLowerCase().includes(q.toLowerCase());
+        // Like Gmail: every word must appear somewhere, and to: and subject: look in that header
+        const header = (name: string) => (message.payload.headers ?? []).filter((h) => h.name.toLowerCase() === name).map((h) => h.value).join(" ").toLowerCase();
+        const all = `${JSON.stringify(message.payload.headers)} ${Buffer.from(message.payload.body?.data ?? "", "base64url").toString("utf8")}`.toLowerCase();
+        return (q.toLowerCase().match(/(?:\w+:)?(?:"[^"]*"|\S+)/g) ?? []).every((term) => {
+          const [, field, words] = /^(?:(to|subject|in|from):)?"?([^"]*)"?$/.exec(term) ?? [null, "", term];
+          return field === "to" ? people.includes(words!) : field === "subject" ? header("subject").includes(words!) : field ? true : all.includes(words!);
+        });
       })
       .sort((a, b) => Number(b.internalDate) - Number(a.internalDate));
   }
