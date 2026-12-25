@@ -34,6 +34,36 @@ test("a preview names the same open folders as the real run", () => {
   assert.equal(list("$true"), list("$false"));
 });
 
+test("the check finds an open file, but not a closed file that is just being replaced", (t) => {
+  const folder = testFolder(t);
+  // Run as me: the files in this folder are closed to my own account, except open.txt
+  const run = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Path '${process.env.WLA_WINDOWS_CS ?? join(SCRIPTS, "windows.cs")}' -ReferencedAssemblies System.Core -IgnoreWarnings
+    $folder = '${folder}'; $me = [Security.Principal.WindowsIdentity]::GetCurrent(); $sid = $me.User
+    $acl = New-Object Security.AccessControl.DirectorySecurity; $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule $sid, 'FullControl', 'None', 'None', 'Allow'))
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule $sid, 'FullControl', 'ObjectInherit', 'InheritOnly', 'Deny'))
+    (New-Object IO.DirectoryInfo $folder).SetAccessControl($acl)
+    [IO.File]::WriteAllText("$folder/open.txt", 'x')
+    $acl = New-Object Security.AccessControl.FileSecurity; $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule $sid, 'FullControl', 'Allow'))
+    (New-Object IO.FileInfo "$folder/open.txt").SetAccessControl($acl)
+    $busy = Start-Job { while ($true) { try { [IO.File]::WriteAllText("$using:folder/busy.txt", 'x'); [IO.File]::Delete("$using:folder/busy.txt") } catch {} } }
+    while (-not (Test-Path "$folder/busy.txt")) { }
+    $rules = New-Object Wla.Rules @($sid.Value), @(), @(), @()
+    $rules.Entries['Closed'] = [Wla.Entry[]]@(New-Object Wla.Entry $sid.Value, $true, 0x1F01FF)
+    $signedIn = New-Object 'Collections.Generic.Dictionary[string,IntPtr]'; $signedIn[$sid.Value] = $me.Token
+    $opened = New-Object Collections.Generic.List[string]
+    $tries = $rules.Prove($rules.Walk(@($folder) * 3000), $signedIn, $opened)
+    Remove-Job $busy -Force
+    ConvertTo-Json @{ tries = $tries; open = @($opened -like '*open.txt').Count; busy = @($opened -like '*busy.txt').Count }`], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.ok(result.tries > 6_000, run.stdout); // the folder and open.txt each time, and busy.txt when it was there
+  assert.deepEqual([result.open, result.busy], [3_000, 0]);
+});
+
 test("the scripts and the path checks secure the same names", () => {
   const list = (file: string, start: string, end: string) => {
     const text = readFileSync(file, "utf8").split(start)[1]!.split(end)[0]!;

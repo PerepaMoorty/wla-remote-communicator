@@ -12,6 +12,8 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 namespace Wla
@@ -185,14 +187,16 @@ namespace Wla
                 forbidden[zone.Key] = signedIn.Select(account => new KeyValuePair<IntPtr, int>(account.Value,
                     zone.Value.Where(entry => entry.Deny && entry.Account.Value == account.Key).Aggregate(0, (all, entry) => all | entry.Mask))).ToArray();
             long tries = 0;
-            foreach (Item item in items)
+            Parallel.ForEach(items, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, item =>
+            {
                 foreach (var account in forbidden[item.Zone])
                 {
                     if (account.Value == 0) continue;
-                    tries++;
+                    Interlocked.Increment(ref tries);
                     // Seeing that a file exists comes with being able to list its folder, so 0x100080 (attributes, wait) does not count
-                    if ((Native.RightsAs(account.Key, item.Path) & account.Value & ~0x100080) != 0) opened.Add(item.Path);
+                    if ((Native.RightsAs(account.Key, item.Path) & account.Value & ~0x100080) != 0) lock (opened) opened.Add(item.Path);
                 }
+            });
             return tries;
         }
     }
@@ -316,7 +320,7 @@ namespace Wla
         }
 
         /// <summary>What Windows really lets an account do with an item, found by opening it as that account.</summary>
-        public static int RightsAs(IntPtr token, string path)
+        public static int RightsAs(IntPtr token, string path, int again = 20)
         {
             int error = 0;
             if (!ImpersonateLoggedOnUser(token)) throw new Win32Exception();
@@ -334,7 +338,11 @@ namespace Wla
                     return NtQueryObject(handle, 0, out info, Marshal.SizeOf(typeof(ObjectInfo)), IntPtr.Zero) == 0 ? (int)info.Granted : Everything;
             }
             if (error == 5) return 0;                                                     // access denied
-            if ((error == 2 || error == 3) && GetFileAttributesW(Long(path)) == -1) return 0; // deleted meanwhile
+            if (error == 2 || error == 3)
+            {
+                if (GetFileAttributesW(Long(path)) == -1) return 0;                       // deleted meanwhile
+                if (again > 0) { Thread.Sleep(5); return RightsAs(token, path, again - 1); } // a program was just replacing it
+            }
             return Everything;                                                            // not proven closed, so it counts as open
         }
 
