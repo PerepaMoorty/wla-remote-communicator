@@ -1,11 +1,11 @@
 import { basename } from "node:path";
 import { removeSecrets, type Config, type Folders, type RunRequest, type RunResult } from "@wla/shared";
 import { Coder } from "./coder.ts";
+import { guardFor } from "./guard.ts";
 import type { FileIndex } from "./indexer.ts";
 import { JobFiles, type Control } from "./job-files.ts";
-import { Refused, runSession, sessionFolder, type AgentTool, type Guard } from "./session.ts";
+import { runSession, sessionFolder, type AgentTool } from "./session.ts";
 import { buildTools, type Progress } from "./tools.ts";
-import { checkWebAddress } from "./web.ts";
 import type { Worker } from "./worker.ts";
 
 const SYSTEM = `You are a personal assistant that runs on the owner's Windows laptop. The owner sends short requests from their phone through WhatsApp, often with typos or shorthand, and reads your reply there. You act only through the tools you are given.
@@ -44,27 +44,6 @@ export async function runRequest(parts: AgentParts, request: RunRequest, abort: 
   const files = new JobFiles(folders.jobs, requestId, index);
   let lastFailure: string | null = null;
 
-  /** The five steps before every call (design section 5.5). Anything that goes wrong here stops the call. */
-  const guardFor = (tools: AgentTool[]): Guard => async (name, input) => {
-    let target = "";
-    try {
-      const tool = tools.find((one) => one.name === name);
-      // 1 and 2: real paths, and nothing secured. 3: the web needs approval once private text was read;
-      // every other approval is asked for by control itself, right before it acts.
-      const check = tool ? await tool.check(input) : checkWeb(name, input);
-      target = check.target;
-      // 4 and 5: no saved log entry, no action
-      await control.intent({ requestId, tool: name, target, detail: check.detail });
-      if (!tool) {
-        const { approved, comment } = await control.webAllowed({ requestId, what: target });
-        if (!approved) throw new Refused(`The owner did not allow this${comment ? ` and wrote: ${comment}` : ""}`);
-      }
-    } catch (error) {
-      const reason = (error as Error).message;
-      await control.blocked({ requestId, tool: name, target: target || JSON.stringify(input).slice(0, 300), reason }).catch(() => {});
-      throw error;
-    }
-  };
   /** Logs how each call ended. */
   const logged = (tools: AgentTool[]): AgentTool[] => tools.map((tool) => ({
     ...tool,
@@ -84,7 +63,7 @@ export async function runRequest(parts: AgentParts, request: RunRequest, abort: 
   const shared = { folder: sessionFolder(folders.agent), token: parts.token, abort };
   const coder = new Coder({
     control, worker, config, files, requestId, requestText: request.text,
-    session: ({ tools, ...options }) => runSession({ ...shared, ...options, model: config.models.coding, tools: logged(tools), guard: guardFor(tools) }),
+    session: ({ tools, ...options }) => runSession({ ...shared, ...options, model: config.models.coding, tools: logged(tools), guard: guardFor(control, requestId, tools) }),
   });
   const tools = buildTools({ requestId, config, folders, control, index, worker, files, coder, progress });
 
@@ -98,7 +77,7 @@ export async function runRequest(parts: AgentParts, request: RunRequest, abort: 
   ].filter(Boolean).join("\n\n");
 
   const session = await runSession({
-    ...shared, prompt, system: SYSTEM, model: config.models.main, tools: logged(tools), web: true, guard: guardFor(tools),
+    ...shared, prompt, system: SYSTEM, model: config.models.main, tools: logged(tools), web: true, guard: guardFor(control, requestId, tools),
     afterWeb: (tool, input, ok) => control.result({ requestId, tool, target: input.query ?? input.url ?? "", ok }),
   });
   const tokens = session.tokens + progress.tokens;
@@ -109,10 +88,4 @@ export async function runRequest(parts: AgentParts, request: RunRequest, abort: 
   if (limitedUntil) return { ok: false, text: `The Claude plan limit is reached until ${limitedUntil}.`, summary, route: progress.route, tokens, failedStep: "Claude plan limit", limitedUntil };
   const failedStep = lastFailure ?? session.problem ?? "unknown";
   return { ok: false, text: `I could not finish this.\nFailed at: ${failedStep}.`, summary, route: progress.route, tokens, failedStep };
-}
-
-function checkWeb(name: string, input: any) {
-  if (name === "WebFetch") return { target: `open ${checkWebAddress(String(input.url))}`, detail: { question: input.prompt } };
-  if (name === "WebSearch") return { target: `search for "${input.query}"` };
-  throw new Refused("This tool does not exist");
 }
