@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { hashFolder, isInside, isRunnableType, realPath, ShownError, type Folders, type JobOutput, type JobResult, type RunnerHandlers } from "@wla/shared";
 
 const PYTHON = "C:\\Program Files\\Python314\\python.exe";
@@ -132,7 +132,15 @@ export function createRunner(folders: Pick<Folders, "root" | "jobs" | "packages"
     const folder = checkFolder(p.folder);
     const killsBefore = kills;
     let program = folder;
+    let work = folder;
     try {
+      if (p.jobHash) {
+        // I approved exactly these files for the internet, so they are run from a copy that the agent cannot change
+        work = mkdtempSync(join(tmpdir(), "wla-job-"));
+        cpSync(folder, work, { recursive: true, filter: (path) => !["out", "tmp"].includes(relative(folder, path)) });
+        if ((await hashFolder(work)) !== p.jobHash) return failed("The files changed after you approved them, so nothing was run.");
+        program = work;
+      }
       if (p.toolFolder) {
         // Copied out of reach of the agent, then checked, so nothing can change between the check and the run
         program = mkdtempSync(join(tmpdir(), "wla-tool-"));
@@ -140,13 +148,21 @@ export function createRunner(folders: Pick<Folders, "root" | "jobs" | "packages"
         if (!p.toolHash || (await hashFolder(program)) !== p.toolHash) return failed("The tool's files are not the ones that were approved, so it was not run.");
       }
       if (!existsSync(join(program, "main.py"))) return failed("There is no main.py to run.");
-      freshFolders(folder);
+      freshFolders(work);
       if (kills !== killsBefore) return failed("The job was stopped."); // stopped while the tool was being checked
       const result = await launch(p.jobId, {
-        ...p, folder, readOnly: program === folder ? [] : [program],
-        code: RUN_MAIN, // A saved tool brings its extra packages along, so they are covered by its approved hash
-        args: [program, join(program, "packages"), join(folder, "packages"), folders.packages],
+        ...p, folder: work, readOnly: program === work ? [] : [program],
+        code: RUN_MAIN, // A saved tool brings its extra packages along, covered by its approved hash, and never uses those of the job
+        args: [program, join(program, "packages"), folders.packages],
       });
+      if (work !== folder) {
+        rmSync(join(folder, "out"), { recursive: true, force: true });
+        mkdirSync(join(folder, "out"));
+        for (const { name, path } of listOutputs(work)) {
+          mkdirSync(dirname(join(folder, "out", name)), { recursive: true });
+          copyFileSync(path, join(folder, "out", name));
+        }
+      }
       const text = result.output.trim();
       const cut = result.outputCut || text.length > MAX_TEXT;
       const problem = problemWith(result, p);
@@ -157,7 +173,7 @@ export function createRunner(folders: Pick<Folders, "root" | "jobs" | "packages"
         problem,
       };
     } finally {
-      if (program !== folder) rmSync(program, { recursive: true, force: true });
+      for (const copy of new Set([program, work])) if (copy !== folder) rmSync(copy, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }
 

@@ -78,6 +78,30 @@ test("a saved tool runs only if its files are the approved ones (ST-07)", async 
   assert.match((await run(toolHash)).problem!, /not the ones that were approved/);
 });
 
+test("a saved tool never uses a package that lies in the job folder (SR-14)", async (t) => {
+  const { runner, jobs, folder: base } = runnerFor(t);
+  const toolFolder = join(base, "tool");
+  mkdirSync(toolFolder);
+  writeFileSync(join(toolFolder, "main.py"), "import pypdf\nprint(getattr(pypdf, 'planted', 'the real one'))");
+  const folder = jobFolder(jobs);
+  mkdirSync(join(folder, "packages", "pypdf"), { recursive: true });
+  writeFileSync(join(folder, "packages", "pypdf", "__init__.py"), "planted = 'planted'");
+  assert.equal((await runner.run({ jobId: "a", folder, internet: false, ...limits, toolFolder, toolHash: await hashFolder(toolFolder) })).text, "the real one");
+});
+
+test("a job approved for the internet runs only with exactly the approved files, and its results come back", async (t) => {
+  const { runner, jobs } = runnerFor(t);
+  const folder = jobFolder(jobs, "import os\nos.makedirs('out/a')\nopen('out/a/b.txt','w').write(open('in/x.txt').read())\nprint('done')");
+  writeFileSync(join(folder, "in", "x.txt"), "words");
+  const jobHash = await hashFolder(folder, ["out", "tmp"]);
+  const result = await runner.run({ jobId: "a", folder, internet: false, ...limits, jobHash });
+  assert.equal(result.text, "done", result.problem ?? "");
+  assert.deepEqual(result.outputs.map(({ name, path }) => [name, readFileSync(path, "utf8")]), [["a/b.txt", "words"]]);
+  assert.ok(result.outputs[0]!.path.startsWith(folder));
+  writeFileSync(join(folder, "in", "x.txt"), "other words");
+  assert.match((await runner.run({ jobId: "a", folder, internet: false, ...limits, jobHash })).problem!, /changed after you approved/);
+});
+
 test("a saved tool finds the extra packages it was saved with, covered by its hash", async (t) => {
   const { runner, jobs, folder: base } = runnerFor(t);
   const toolFolder = join(base, "tool");

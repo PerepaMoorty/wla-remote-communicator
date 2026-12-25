@@ -11,12 +11,13 @@ export async function hashFile(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
-/** One hash for every file name and content in a folder, so any added, removed or changed file is noticed. */
-export async function hashFolder(folder: string): Promise<string> {
+/** One hash for every file name and content in a folder, so any added, removed or changed file is noticed. `skip` names folders directly inside it. */
+export async function hashFolder(folder: string, skip: string[] = []): Promise<string> {
   const files = readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => !entry.isDirectory())
     .map((entry) => join(entry.parentPath, entry.name))
     .map((path) => ({ path, name: relative(folder, path).replaceAll("\\", "/") }))
+    .filter(({ name }) => !skip.includes(name.split("/")[0]!))
     .sort((a, b) => (a.name < b.name ? -1 : 1));
   const hash = createHash("sha256");
   for (const { path, name } of files) hash.update(`${name}\0${await hashFile(path)}\n`);

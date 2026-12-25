@@ -96,7 +96,7 @@ export type AgentCalls = {
 // ---------- control -> runner ----------
 export type RunnerHandlers = {
   /** Runs <folder>/main.py inside an app container and a job object. See packages/runner/README.md for the folder layout. */
-  run: (p: { jobId: string; folder: string; internet: boolean; minutes: number; memoryGB: number; diskGB: number; toolFolder?: string; toolHash?: string }) => JobResult;
+  run: (p: { jobId: string; folder: string; internet: boolean; minutes: number; memoryGB: number; diskGB: number; toolFolder?: string; toolHash?: string; jobHash?: string }) => JobResult;
   kill: (p: { jobId?: string }) => void; // no jobId: end everything
   addPackage: (p: { jobId: string; folder: string; name: string; version: string }) => { ok: boolean; message: string };
   download: (p: { jobId: string; folder: string; url: string }) => JobResult;
