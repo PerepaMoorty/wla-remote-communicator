@@ -252,7 +252,21 @@ describe("permissions for the real accounts", { skip: existsSync(ACCOUNTS) ? fal
     assert.deepEqual(as("wla-agent", "open", join(documents, "report.txt"), join(bank, "statement.txt"), join(other, "photo.txt")), [NOTHING, NOTHING, READ_ONLY]);
     assert.equal(check().result.ok, true);
 
-    apply("-Remove");
+    // One folder cannot be listed and one is on a drive that is not connected: the rest is still restored, and both are reported
+    const closed = join(documents, "cannot be listed");
+    mkdirSync(closed);
+    icacls(closed, "/deny", `${process.env.USERNAME}:(RD)`);
+    const record = join(folders.root, "setup", "changed-folders.txt");
+    const away = join(base, "drive that is away");
+    writeFileSync(record, `${readFileSync(record, "utf8")}${documents}\r\n${away}\r\n`);
+    try {
+      const run = script("apply-permissions.ps1", "-Remove");
+      assert.equal(run.status, 0, run.text);
+      assert.match(run.text.replace(/\s+/g, " "), /Not connected or deleted.*items may still have entries/);
+      assert.ok(readFileSync(record, "utf8").includes(away));
+    } finally {
+      icacls(closed, "/remove:d", process.env.USERNAME!);
+    }
     const left = Object.entries({ ...entries(join(base, "people")), ...entries(open) });
     assert.deepEqual(left.filter(([, all]) => all.some((entry) => /wla-/.test(entry))), []);
     for (const [path, all] of left) if (original[path] && !path.endsWith("statement.txt")) assert.deepEqual(all, original[path], path);
