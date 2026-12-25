@@ -1,0 +1,12 @@
+{
+  "name": "excel-to-csv",
+  "description": "Convert an Excel workbook to CSV, one file for each sheet.",
+  "examples": ["convert this Excel file to CSV", "export the sales sheet as csv"],
+  "inputs": {
+    "file": { "type": "file", "accept": [".xlsx", ".xlsm"] },
+    "sheet": { "type": "string", "optional": true, "description": "The name of one sheet. Leave out for all sheets." }
+  },
+  "output": { "type": "files", "extension": ".csv" },
+  "internet": false,
+  "builtFor": "Shipped with the project"
+}

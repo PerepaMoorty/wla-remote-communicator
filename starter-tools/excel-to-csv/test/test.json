@@ -1,0 +1,15 @@
+{
+  "inputs": {},
+  "files": {
+    "file": [
+      "shop.xlsx"
+    ]
+  },
+  "expect": {
+    "outputs": [
+      "shop - Sales.csv",
+      "shop - Stock.csv"
+    ],
+    "text": "2 CSV files"
+  }
+}

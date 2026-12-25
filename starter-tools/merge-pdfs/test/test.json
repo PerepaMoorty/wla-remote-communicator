@@ -1,0 +1,17 @@
+{
+  "inputs": {
+    "order": "name"
+  },
+  "files": {
+    "files": [
+      "part 10.pdf",
+      "part 2.pdf"
+    ]
+  },
+  "expect": {
+    "outputs": [
+      "merged.pdf"
+    ],
+    "text": "2 pages"
+  }
+}

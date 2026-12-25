@@ -1,0 +1,12 @@
+{
+  "name": "zip-files",
+  "description": "Put files together into one zip file.",
+  "examples": ["zip these files", "compress the photos into one file"],
+  "inputs": {
+    "files": { "type": "file[]", "min": 1 },
+    "name": { "type": "string", "default": "files", "description": "Name of the zip file" }
+  },
+  "output": { "type": "file", "extension": ".zip" },
+  "internet": false,
+  "builtFor": "Shipped with the project"
+}

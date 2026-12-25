@@ -1,0 +1,17 @@
+{
+  "inputs": {
+    "pages": "1,2-3"
+  },
+  "files": {
+    "file": [
+      "lanterns.pdf"
+    ]
+  },
+  "expect": {
+    "outputs": [
+      "lanterns page 1.pdf",
+      "lanterns pages 2-3.pdf"
+    ],
+    "text": "2 PDFs"
+  }
+}

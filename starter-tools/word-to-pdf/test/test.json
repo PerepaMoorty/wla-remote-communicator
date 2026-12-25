@@ -1,0 +1,14 @@
+{
+  "inputs": {},
+  "files": {
+    "files": [
+      "lanterns.docx"
+    ]
+  },
+  "expect": {
+    "outputs": [
+      "lanterns.pdf"
+    ],
+    "text": "Converted"
+  }
+}

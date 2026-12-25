@@ -1,0 +1,12 @@
+{
+  "name": "split-pdf",
+  "description": "Split a PDF into single pages, or take out chosen pages or page ranges.",
+  "examples": ["split this PDF into pages", "take pages 2 to 5 out of the report", "extract the first page of the PDF"],
+  "inputs": {
+    "file": { "type": "file", "accept": [".pdf"] },
+    "pages": { "type": "string", "optional": true, "description": "One new file for each part between commas, such as 1-3,5,8-. Leave out for one file per page." }
+  },
+  "output": { "type": "files", "extension": ".pdf" },
+  "internet": false,
+  "builtFor": "Shipped with the project"
+}

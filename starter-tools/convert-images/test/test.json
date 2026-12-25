@@ -1,0 +1,17 @@
+{
+  "inputs": {
+    "format": "jpg",
+    "maxWidth": 40
+  },
+  "files": {
+    "files": [
+      "flag.png"
+    ]
+  },
+  "expect": {
+    "outputs": [
+      "flag.jpg"
+    ],
+    "text": "1 image"
+  }
+}

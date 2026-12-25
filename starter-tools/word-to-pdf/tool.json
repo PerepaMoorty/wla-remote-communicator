@@ -1,0 +1,11 @@
+{
+  "name": "word-to-pdf",
+  "description": "Convert Word documents to PDF.",
+  "examples": ["convert this Word file to PDF", "make a PDF of my resume", "save the docx as pdf"],
+  "inputs": {
+    "files": { "type": "file[]", "accept": [".docx", ".doc", ".rtf", ".odt"], "min": 1 }
+  },
+  "output": { "type": "files", "extension": ".pdf" },
+  "internet": false,
+  "builtFor": "Shipped with the project"
+}

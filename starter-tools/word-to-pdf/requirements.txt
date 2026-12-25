@@ -1,0 +1,1 @@
+# LibreOffice, unpacked by packages/runner/install-libreoffice.ps1

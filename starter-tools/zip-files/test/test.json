@@ -1,0 +1,17 @@
+{
+  "inputs": {
+    "name": "notes"
+  },
+  "files": {
+    "files": [
+      "one.txt",
+      "two.txt"
+    ]
+  },
+  "expect": {
+    "outputs": [
+      "notes.zip"
+    ],
+    "text": "2 files"
+  }
+}

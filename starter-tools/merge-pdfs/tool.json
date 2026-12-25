@@ -1,0 +1,12 @@
+{
+  "name": "merge-pdfs",
+  "description": "Merge several PDF files into one, in name or date order, or in the order given.",
+  "examples": ["merge these invoices", "join the PDFs from last week", "combine these PDFs into one"],
+  "inputs": {
+    "files": { "type": "file[]", "accept": [".pdf"], "min": 2 },
+    "order": { "type": "string", "enum": ["name", "date", "given"], "default": "name", "description": "date: oldest first" }
+  },
+  "output": { "type": "file", "extension": ".pdf" },
+  "internet": false,
+  "builtFor": "Shipped with the project"
+}

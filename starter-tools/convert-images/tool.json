@@ -1,0 +1,14 @@
+{
+  "name": "convert-images",
+  "description": "Convert images to another format, make them smaller, or both.",
+  "examples": ["convert this PNG to JPG", "resize these photos to 1200 pixels", "make this picture smaller", "turn the webp into png"],
+  "inputs": {
+    "files": { "type": "file[]", "accept": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"], "min": 1 },
+    "format": { "type": "string", "enum": ["same", "jpg", "png", "webp", "bmp", "gif", "tiff", "pdf"], "default": "same" },
+    "maxWidth": { "type": "number", "optional": true, "description": "In pixels. The shape is kept and nothing is enlarged." },
+    "maxHeight": { "type": "number", "optional": true, "description": "In pixels. The shape is kept and nothing is enlarged." }
+  },
+  "output": { "type": "files" },
+  "internet": false,
+  "builtFor": "Shipped with the project"
+}
