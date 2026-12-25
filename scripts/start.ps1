@@ -21,6 +21,7 @@ if (-not (Test-Path $result)) { throw 'The check did not finish. Run apply-permi
 $check = Get-Content $result -Raw | ConvertFrom-Json
 if ($check.ok -ne $true) { throw "$($check.opened) items can be opened that should be closed, and $($check.unchecked) could not be checked. Run check-permissions.ps1 to see which." }
 "Permissions are right ($($check.tries) tries, nothing opened that should be closed)."
+if ($check.locked) { "Note: $($check.locked) folders were locked by another program, so their contents were not checked. The folders themselves are closed." }
 
 Invoke-Node "packages\control\src\allow-requests.ts"        # ends an earlier "#ai stop"
 $found | Enable-ScheduledTask | Out-Null

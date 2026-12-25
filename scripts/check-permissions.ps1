@@ -8,7 +8,9 @@ Proves the permissions: signs in as each wla-* account and really opens every it
 Files are opened and closed again, never read or changed. Runs at each start-up and daily, after apply-permissions.ps1.
 
 The result goes to <data>\control\permissions-ok.json, which only administrators and control can reach:
-  { "ok": true, "checkedAt": "2026-01-31T12:00:00.0000000Z", "tries": 123456, "opened": 0, "unchecked": 0 }
+  { "ok": true, "checkedAt": "2026-01-31T12:00:00.0000000Z", "tries": 123456, "opened": 0, "unchecked": 0, "locked": 0 }
+A folder that another program keeps locked cannot be listed. It counts as "locked", which is allowed, only if every wla-*
+account is refused at the folder itself. Otherwise it is "unchecked".
 control gives the agent no work unless ok is true and checkedAt is less than 25 hours old. The file is removed first, so a
 check that stops halfway counts as failed. File names are shown only when a person runs this, never stored.
 The parameters are for tests.
@@ -31,6 +33,7 @@ if (-not $PSBoundParameters.ContainsKey('Closed')) { $Closed = @(Get-OpenFolder)
 $signedIn = New-Object 'Collections.Generic.Dictionary[string,IntPtr]'
 $opened = New-Object Collections.Generic.List[string]
 $unchecked = @()
+$locked = @()
 $tries = 0
 try {
     foreach ($account in $state.accounts) {
@@ -44,6 +47,7 @@ try {
     foreach ($path in $mine.Missing) { Write-Warning "In the configuration, but not found: $path" }
     $tries += $mine.Rules.Prove($mine.Rules.Walk($mine.Folders), $signedIn, $opened)
     $unchecked += $mine.Rules.Problems
+    $locked += $mine.Rules.Locked
 
     # 2. The data folders and the program itself
     $places = @{ $Data = @{} }
@@ -63,19 +67,21 @@ try {
         foreach ($other in $places.Keys) { if ($other -ne $place) { [void]$rules.Skip.Add($other) } }
         $tries += $rules.Prove($rules.Walk(@($place)), $signedIn, $opened)
         $unchecked += $rules.Problems
+        $locked += $rules.Locked
     }
 } finally {
     foreach ($token in $signedIn.Values) { [Wla.Native]::SignOut($token) }
 }
 
 $ok = $tries -gt 0 -and $opened.Count -eq 0 -and $unchecked.Count -eq 0
-ConvertTo-Json ([ordered]@{ ok = $ok; checkedAt = [DateTime]::UtcNow.ToString('o'); tries = $tries; opened = $opened.Count; unchecked = $unchecked.Count }) |
+ConvertTo-Json ([ordered]@{ ok = $ok; checkedAt = [DateTime]::UtcNow.ToString('o'); tries = $tries; opened = $opened.Count; unchecked = $unchecked.Count; locked = $locked.Count }) |
     Set-Content $result -Encoding utf8
 
-if (-not $ok -and [Environment]::UserInteractive) {
+if ([Environment]::UserInteractive) {
+    $locked | ForEach-Object { Write-Host "Locked by another program, but closed to the accounts: $_" }
     $opened | Select-Object -Unique -First 50 | ForEach-Object { Write-Host "Can be opened: $_" }
     $unchecked | Select-Object -First 50 | ForEach-Object { Write-Host "Could not be checked: $_" }
 }
-"Tries: $tries. Wrongly opened: $($opened.Count). Could not be checked: $($unchecked.Count)."
+"Tries: $tries. Wrongly opened: $($opened.Count). Could not be checked: $($unchecked.Count). Locked by another program: $($locked.Count)."
 if (-not $ok) { 'FAILED: control will give the agent no work.'; exit 1 }
 'Passed.'

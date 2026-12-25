@@ -44,6 +44,7 @@ namespace Wla
         public readonly Dictionary<Zone, Entry[]> Entries = new Dictionary<Zone, Entry[]>();
         public readonly HashSet<string> Skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> Problems = new List<string>();
+        public readonly List<string> Locked = new List<string>();   // folders that another program keeps locked, so nobody can list them
         readonly HashSet<SecurityIdentifier> accounts;
         readonly HashSet<string> readable, secured;
         readonly Regex names;
@@ -109,7 +110,8 @@ namespace Wla
             }
             catch (Win32Exception error)
             {
-                if (error.NativeErrorCode != 2 && error.NativeErrorCode != 3) Problems.Add(folder + ": " + error.Message);
+                if (error.NativeErrorCode == 32) Locked.Add(folder);
+                else if (error.NativeErrorCode != 2 && error.NativeErrorCode != 3) Problems.Add(folder + ": " + error.Message);
             }
             return found;
         }
@@ -197,6 +199,12 @@ namespace Wla
                     if ((Native.RightsAs(account.Key, item.Path) & account.Value & ~0x100080) != 0) lock (opened) opened.Add(item.Path);
                 }
             });
+            // What is inside a locked folder is unknown. That is accepted only where no account gets into the folder itself
+            foreach (string folder in Locked.Where(folder => signedIn.Values.Any(token => (Native.RightsAs(token, folder) & ~0x100080) != 0)).ToList())
+            {
+                Locked.Remove(folder);
+                Problems.Add(folder + ": locked by another program");
+            }
             return tries;
         }
     }

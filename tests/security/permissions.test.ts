@@ -64,6 +64,43 @@ test("the check finds an open file, but not a closed file that is just being rep
   assert.deepEqual([result.open, result.busy], [3_000, 0]);
 });
 
+test("a folder that another program has locked passes only if the accounts cannot get into it", (t) => {
+  const folder = testFolder(t);
+  mkdirSync(join(folder, "locked"));
+  // "Refused" is my own sign-in without my name in it, so a folder that is only for me is closed to it
+  const run = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Path '${join(SCRIPTS, "windows.cs")}' -ReferencedAssemblies System.Core -IgnoreWarnings
+    Add-Type -Namespace T -Name W -MemberDefinition @'
+      [StructLayout(LayoutKind.Sequential)] public struct Sid { public IntPtr Value; public int Attributes; }
+      [DllImport("advapi32", SetLastError = true)] public static extern bool CreateRestrictedToken(IntPtr token, int flags, int count, Sid[] disable, int a, IntPtr b, int c, IntPtr d, out IntPtr result);
+      [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, int access, int share, IntPtr a, int mode, int flags, IntPtr b);
+'@
+    $folder = '${join(folder, "locked")}'; $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $acl = New-Object Security.AccessControl.DirectorySecurity; $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule $me.User, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    (New-Object IO.DirectoryInfo $folder).SetAccessControl($acl)
+    $bytes = New-Object byte[] $me.User.BinaryLength; $me.User.GetBinaryForm($bytes, 0)
+    $sid = New-Object T.W+Sid; $sid.Value = [Runtime.InteropServices.Marshal]::AllocHGlobal($bytes.Length); [Runtime.InteropServices.Marshal]::Copy($bytes, 0, $sid.Value, $bytes.Length)
+    $refused = [IntPtr]::Zero
+    if (-not [T.W]::CreateRestrictedToken($me.Token, 1, 1, [T.W+Sid[]]@($sid), 0, [IntPtr]::Zero, 0, [IntPtr]::Zero, [ref]$refused)) { throw 'no second token' }
+    function Test-Locked($Tokens) {
+      $rules = New-Object Wla.Rules @($me.User.Value), @(), @(), @()
+      $signedIn = New-Object 'Collections.Generic.Dictionary[string,IntPtr]'; $Tokens | ForEach-Object { $signedIn["$_"] = $_ }
+      [void]$rules.Prove($rules.Walk(@($folder)), $signedIn, (New-Object Collections.Generic.List[string]))
+      "$($rules.Locked.Count) $($rules.Problems.Count)"
+    }
+    Test-Locked $refused
+    $lock = [T.W]::CreateFileW($folder, -2147483648, 0, [IntPtr]::Zero, 3, 0x02000000, [IntPtr]::Zero)
+    if ($lock.IsInvalid) { throw 'not locked' }
+    Test-Locked $refused
+    Test-Locked $refused, $me.Token
+    $lock.Dispose()`], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  // Locked and blocking folders: when free, when locked and closed to all, when locked but one account gets in
+  assert.deepEqual(run.stdout.trim().split(/\r?\n/), ["0 0", "1 0", "0 1"]);
+});
+
 test("the scripts and the path checks secure the same names", () => {
   const list = (file: string, start: string, end: string) => {
     const text = readFileSync(file, "utf8").split(start)[1]!.split(end)[0]!;

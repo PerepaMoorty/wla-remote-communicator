@@ -46,6 +46,8 @@ function Update-Tree($Rules, [string[]]$Folders) {
         if ($PSCmdlet.ShouldProcess($item.Path, $what)) { "${what}: $($item.Path)" }
     }
     $script:problems += $Rules.Problems
+    # check-permissions.ps1 decides whether that is acceptable
+    foreach ($folder in $Rules.Locked) { Write-Warning "Locked by another program, so its contents were left as they are: $folder" }
 }
 
 # A folder on a drive that is not connected keeps its entries, so it must stay on the list

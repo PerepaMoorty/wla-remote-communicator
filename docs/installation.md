@@ -131,6 +131,8 @@ In the administrator window:
 
 It checks the configuration, sets the permissions, then tries to open every secured file as each `wla-*` account. **If even one opens, nothing starts**, and `.\scripts\check-permissions.ps1` shows which.
 
+A folder that another program keeps locked cannot be listed. It passes with a note, but only if all five accounts are refused at the folder itself.
+
 At the end, all tasks except `permissions` should be `Running`.
 
 Send yourself on WhatsApp:
@@ -157,6 +159,7 @@ Send yourself on WhatsApp:
 
 ## Known limits
 
+- A file with loose permissions of its own is not noticed while another program keeps its folder locked. The check at the next start normally finds it.
 - The `agent` program must reach the internet to talk to Claude. Its rules stop Claude from sending your files elsewhere, but Windows would not stop the program itself if someone took it over.
 - Text in the log that is marked `"by":"agent"` is what the agent says about itself. Rows marked `"by":"control"` are what was really asked of the laptop.
 - USB sticks formatted as FAT or exFAT have no permissions, so any account on the laptop can read them.
