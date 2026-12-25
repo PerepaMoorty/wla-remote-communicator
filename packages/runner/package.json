@@ -1,0 +1,5 @@
+{
+  "name": "@wla/runner",
+  "private": true,
+  "type": "module"
+}

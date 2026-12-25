@@ -1,0 +1,8 @@
+{
+  "name": "@wla/control",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@googleapis/gmail": "22.2.0"
+  }
+}
