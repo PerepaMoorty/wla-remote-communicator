@@ -79,6 +79,29 @@ function Invoke-Node([string[]]$Arguments) {
     } finally { Pop-Location }
 }
 
+# Starts a program, as another account if one is given, without a window of its own.
+# A window that belongs to another account does not always accept typing.
+function Start-Here([string]$Path, [string[]]$Arguments, [string]$Folder, [string]$Account, [securestring]$Password) {
+    $info = New-Object Diagnostics.ProcessStartInfo $Path, (($Arguments | Where-Object { $_ } | ForEach-Object { "`"$_`"" }) -join ' ')
+    $info.WorkingDirectory = $Folder
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $info.RedirectStandardInput = $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+    if ($Account) { $info.Domain = $env:COMPUTERNAME; $info.UserName = $Account; $info.Password = $Password; $info.LoadUserProfile = $true }
+    [Diagnostics.Process]::Start($info)
+}
+
+# Shows what the program writes in this window, and passes on each line typed here
+function Connect-Here($Process) {
+    $shown = $Process.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput()),
+             $Process.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
+    try {
+        while (-not $Process.HasExited) {
+            if ([Console]::KeyAvailable) { $Process.StandardInput.WriteLine([Console]::ReadLine()) } else { Start-Sleep -Milliseconds 100 }
+        }
+        [void][Threading.Tasks.Task]::WaitAll($shown, 5000)
+    } finally { if (-not $Process.HasExited) { $Process.Kill() } }
+}
+
 # ---------- the accounts and their passwords ----------
 
 # The passwords are encrypted by Windows for this laptop, and the folder is open to administrators only.

@@ -88,14 +88,12 @@ Read the warnings: **"In the configuration, but not found" means a folder is mis
 
 ## 7. Sign in to the services
 
-Windows encrypts each stored sign-in for the account that made it. So each command must run **as the account that will use it**. `run-as.ps1` opens a window for that account. Run it from the administrator window, type the commands in the window that opens, and close that window afterwards.
+Windows encrypts each stored sign-in for the account that made it. So each command must run **as the account that will use it**. `run-as.ps1` does that, while you type in your own window. Run it from the administrator window.
 
 **WhatsApp**
 
 ```powershell
-.\scripts\run-as.ps1 wla-bridge
-# in the new window:
-node packages/bridge/src/pair.ts
+.\scripts\run-as.ps1 wla-bridge packages/bridge/src/pair.ts
 ```
 
 On the phone, enter the code under **Linked devices**. You can remove the old M0 device there.
@@ -109,9 +107,7 @@ On the phone, enter the code under **Linked devices**. You can remove the old M0
 Copy the token it prints. Then store it as the agent:
 
 ```powershell
-.\scripts\run-as.ps1 wla-agent
-# in the new window:
-node packages/agent/src/save-token.ts
+.\scripts\run-as.ps1 wla-agent packages/agent/src/save-token.ts
 ```
 
 The agent gives the token to Claude as `CLAUDE_CODE_OAUTH_TOKEN` when it starts. It is stored only in encrypted form.
@@ -120,9 +116,7 @@ The agent gives the token to Claude as `CLAUDE_CODE_OAUTH_TOKEN` when it starts.
 
 ```powershell
 Copy-Item "<downloaded file>" C:\ProgramData\WhatsAppLaptopAgent\control\client.json
-.\scripts\run-as.ps1 wla-control
-# in the new window:
-node packages/control/src/gmail-sign-in.ts work --client C:\ProgramData\WhatsAppLaptopAgent\control\client.json
+.\scripts\run-as.ps1 wla-control packages/control/src/gmail-sign-in.ts work --client C:\ProgramData\WhatsAppLaptopAgent\control\client.json
 ```
 
 Copy the address it prints into your own browser. When it says `Signed in`, delete both copies of the file.
@@ -153,7 +147,7 @@ Send yourself on WhatsApp:
 | Start again, also after `#ai stop` | `.\scripts\start.ps1` |
 | Change the configuration | Edit it as in step 5, then `stop.ps1` and `start.ps1` |
 | Install a new version of the code | `npm ci`, then `install.ps1` and `start.ps1` |
-| See why a part does not run | `stop.ps1`, then `run-as.ps1 wla-control` and `node packages/control/src/index.ts`. The other parts work the same way |
+| See why a part does not run | `stop.ps1`, then `run-as.ps1 wla-control packages/control/src/index.ts`. The other parts work the same way |
 | Remove everything | `.\scripts\uninstall.ps1`. It asks before it deletes the data |
 
 - The parts start with Windows, even when nobody is signed in. Only `desktop` needs you to be signed in.
@@ -176,7 +170,7 @@ Steps 3, 4, 7 and 8 need administrator rights, so nobody has run them. Look clos
 
 1. Creating the accounts, their logon rights and the firewall rules. The account commands worked in the M0 test. The logon rights are new, and so is the part of the firewall rules that names app containers.
 2. The scheduled tasks: starting with Windows, running while nobody is signed in, starting again after a crash, and `desktop` staying invisible.
-3. `run-as.ps1`, which lifts the sign-in ban for a moment to open its window.
+3. `run-as.ps1`, which lifts the sign-in ban for a moment to start its program.
 4. The permission check for all five accounts, on your real folders, run by Windows' own SYSTEM account.
 5. `uninstall.ps1`.
 
