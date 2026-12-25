@@ -70,6 +70,17 @@ test("opens a listed application, lists it without its title, and closes it", as
   assert.equal(isRunning(`${name}.exe`), false);
 });
 
+test("starts a program through a shortcut, as for a game or a browser with a fixed address", async (t) => {
+  const { folder, name, path } = testProgram(t);
+  const shortcut = join(folder, "My game.lnk");
+  execFileSync("powershell.exe", ["-NoProfile", "-Command", "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK); $s.TargetPath = $env:TARGET; $s.Save()"],
+    { env: { ...process.env, LINK: shortcut, TARGET: path }, windowsHide: true });
+  const desktop = windowsHandlers(settings(folder, [{ name: "My game", path: shortcut }]));
+  assert.deepEqual(await desktop.open({ app: "my game" }), { opened: true, message: "My game was started." });
+  assert.ok(isRunning(`${name}.exe`));
+  assert.equal((await desktop.close({ app: name })).closed, true);
+});
+
 test("leaves an application with unsaved work open and says so", async (t) => {
   const { folder, name, path } = testProgram(t);
   writeFileSync(join(folder, "unsaved"), "");

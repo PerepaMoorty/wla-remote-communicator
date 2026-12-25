@@ -59,13 +59,14 @@ export function windowsHandlers(config: Config): Pick<AsyncDesktop, "status" | "
     const result = await helper({ action: "open", path, isFile });
     const messages: Record<string, string> = {
       open: isFile ? `${label} is open in ${result.name}.` : `${label} is running.`,
+      launched: `${label} was started.`,
       started: `${label} has started, but no window is showing yet.`,
       choosing: `Windows is asking on the laptop which application should open ${label}.`,
       dangerous: `I do not open ${label}, because this type of file can run code.`,
       failed: `Windows could not open ${label}.`,
       unknown: `Windows accepted the request, but I could not confirm that ${label} is open.`,
     };
-    return { opened: result.state === "open" || result.state === "started", message: messages[result.state]! };
+    return { opened: ["open", "started", "launched"].includes(result.state), message: messages[result.state]! };
   }
 
   return {

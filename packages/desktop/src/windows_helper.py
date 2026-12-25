@@ -220,6 +220,8 @@ def open_item(command):
 
     program = os.path.basename(path).lower()
     title = os.path.splitext(os.path.basename(path))[0].lower()
+    # A shortcut, or the launch file of a Store application, can start a program with another name
+    is_indirect = not is_file and (not program.endswith(".exe") or "\\microsoft\\windowsapps\\" in path.lower())
     end = time.monotonic() + WAIT_SECONDS
     while time.monotonic() < end:
         for hwnd, _, exe in app_windows():
@@ -228,6 +230,8 @@ def open_item(command):
                 return {"state": "choosing"}
             if (new or title in text_of(user32.GetWindowTextW, hwnd).lower()) if is_file else os.path.basename(exe).lower() == program:
                 return {"state": "open", "name": display_name(exe)}
+            if is_indirect and new:
+                return {"state": "launched"}
         time.sleep(0.2)
     alive = info.process and kernel32.WaitForSingleObject(info.process, 0) == 258
     return {"state": "started" if alive else "unknown"}

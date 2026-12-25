@@ -70,6 +70,7 @@ Open it from the administrator window, or it cannot be saved. Replace every exam
 | `outputFolder` | Where new files are put |
 | `securedPaths` | Folders inside the allowed ones that must stay closed, such as bank papers and identity documents |
 | `securedPatterns` | File names that must stay closed wherever they are, such as `*passport*` |
+| `allowedApps` | Applications it may open: a name, and the full path of a program or shortcut. Use a shortcut for a Steam game, or for a browser that must open one fixed site |
 
 Browser data, SSH keys, `.env` files, key files and password databases are always closed. You do not have to list them.
 
