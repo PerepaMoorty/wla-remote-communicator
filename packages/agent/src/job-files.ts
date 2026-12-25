@@ -33,12 +33,12 @@ export class JobFiles {
     return { path: file.path, name: basename(file.path), original: true };
   }
 
-  addResults(outputs: JobOutput[]): string {
+  addResults(outputs: JobOutput[]): { id: string; line: string }[] {
     return outputs.map((output) => {
       const id = `r${this.#results.size + 1}`;
       this.#results.set(id, { path: output.path, name: basename(output.name) });
-      return `${id} = ${output.name} (${Math.max(1, Math.round(output.size / 1024))} KB)`;
-    }).join("\n");
+      return { id, line: `${id} = ${output.name} (${Math.max(1, Math.round(output.size / 1024))} KB)` };
+    });
   }
 
   newJob(): string {

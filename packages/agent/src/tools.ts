@@ -11,6 +11,7 @@ import { Refused, type AgentTool } from "./session.ts";
 import { checkWebAddress } from "./web.ts";
 import type { Worker } from "./worker.ts";
 
+const MAX_AUTO_SEND = 5; // more files at once would flood the chat
 const MAX_SEND = 2_000 * 1024 * 1024; // WhatsApp's own limit is 2 GB
 const PAGE = 15_000; // characters of a file shown at once
 
@@ -34,6 +35,7 @@ export function buildTools(p: {
   const values = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
   let candidate: Candidate | null = null;
   let toolsSearched = false;
+  const sent = new Set<string>(); // files already sent for this request
 
   async function find(query: Parameters<typeof search>[2]) {
     const { matches, total } = await search(index, worker, { ...query, limit: config.maxResults });
@@ -58,11 +60,14 @@ export function buildTools(p: {
     return found[0]!;
   }
 
-  /** The outcome of a program, with its result files registered under new IDs. */
-  function outcome(result: { text: string; outputs: Parameters<JobFiles["addResults"]>[0] }): string {
+  /** The outcome of a program, with its result files registered under new IDs, and sent if `caption` is given. */
+  async function outcome(result: { text: string; outputs: Parameters<JobFiles["addResults"]>[0] }, caption?: string): Promise<string> {
     const results = files.addResults(result.outputs);
     if (result.outputs.length) note(`Made ${result.outputs.map(({ name }) => name).join(", ")} (make it again if it is needed in a later task)`);
-    return `Printed: ${removeSecrets(result.text).text.slice(0, 12_000) || "nothing"}\nResult files: ${results || "none"}`;
+    let delivered = "";
+    if (caption !== undefined && results.length > MAX_AUTO_SEND) delivered = `\nNot sent, because there are ${results.length} files. Ask the owner which ones, or whether to put them in a zip file.`;
+    else if (caption !== undefined && results.length) delivered = `\nSent: ${(await sendAll(results.map(({ id }) => id), caption)).join(", ")}`;
+    return `Printed: ${removeSecrets(result.text).text.slice(0, 12_000) || "nothing"}\nResult files: ${results.map(({ line }) => line).join("\n") || "none"}${delivered}`;
   }
 
   async function sendOne(id: string, caption?: string): Promise<string> {
@@ -85,22 +90,30 @@ export function buildTools(p: {
     }
     await control.sendFile({ requestId, outboxFile: copy, sha256: await hashFile(copy), name: file.name, caption: caption ?? file.name });
     note(`Sent ${file.name} (${file.original ? `file ${id}` : id})`);
+    sent.add(id);
     return file.name;
   }
+  async function sendAll(chosen: string[], caption?: string): Promise<string[]> {
+    const names: string[] = [];
+    for (const id of chosen) names.push(await sendOne(id, caption));
+    return names;
+  }
 
-  async function writeCode({ task, files: chosen, start_from }: { task: string; files: string[]; start_from?: string }, internet: boolean): Promise<string> {
+  async function writeCode({ task, files: chosen, start_from, send }: { task: string; files: string[]; start_from?: string; send?: string }, internet: boolean): Promise<string> {
     const result = await coder.write({ task, files: chosen, internet, startFrom: start_from });
     progress.tokens += result.tokens;
     progress.limitedUntil ??= result.limitedUntil;
     if (!result.ok || !result.output) return `The program did not work. ${result.text}`;
     usedRoute(start_from ? "adapted" : "new_code");
     candidate = result.candidate;
-    return `The program worked. ${result.text}\n${outcome(result.output)}\nAfter the results are delivered, call save_tool so that the owner can keep this program.`;
+    return `The program worked. ${result.text}\n${await outcome(result.output, send)}\nAfter the results are delivered, call save_tool so that the owner can keep this program.`;
   }
+  const sendResults = z.string().max(500).optional().describe("Caption. If given, the result files are sent to the owner at once. Leave it out for files that replace an original, are saved on the laptop, or are used in another step");
   const codeInput = {
     task: z.string().max(3_000).describe("The complete task in plain words, with every detail from the request. The programmer sees nothing else."),
     files: ids.describe("IDs of the files it works on"),
     start_from: z.string().optional().describe("Name of a saved tool to extend or repair"),
+    send: sendResults,
   };
   const checkCode = ({ task, files: chosen, start_from }: any) => {
     if (!toolsSearched) throw new Refused("Call find_tools first, because a saved tool may already do this.");
@@ -149,9 +162,7 @@ export function buildTools(p: {
       input: { files: ids.min(1).describe("File or result IDs"), caption: z.string().max(500).optional() },
       check: ({ files: chosen }) => ({ target: chosen.map((id: string) => files.get(id).path).join("; ") }),
       run: async ({ files: chosen, caption }) => {
-        const sent: string[] = [];
-        for (const id of chosen) sent.push(await sendOne(id, caption));
-        return `Sent: ${sent.join(", ")}`;
+        return `Sent: ${(await sendAll(chosen, caption)).join(", ")}`;
       },
     },
     {
@@ -253,9 +264,9 @@ export function buildTools(p: {
     {
       name: "run_tool",
       description: "Runs a saved tool on copies of files.",
-      input: { name: z.string(), inputs: values.default({}), files: z.record(z.string(), ids).default({}).describe("File IDs for each file input") },
+      input: { name: z.string(), inputs: values.default({}), files: z.record(z.string(), ids).default({}).describe("File IDs for each file input"), send: sendResults },
       check: ({ name, inputs, files: chosen }) => ({ target: name, detail: { inputs, files: Object.values(chosen as InputFiles).flat().map((id) => files.get(id).path) } }),
-      run: async ({ name, inputs, files: chosen }) => {
+      run: async ({ name, inputs, files: chosen, send }) => {
         const tool = (await control.findTools({ query: name })).find((found) => found.name === name);
         if (!tool) throw new Refused(`There is no saved tool called ${name}`);
         const job = files.newJob();
@@ -265,7 +276,7 @@ export function buildTools(p: {
         if (!result.approved) return `The owner did not approve this${result.comment ? ` and wrote: ${result.comment}` : ""}.`;
         if (!result.ok) return `The tool failed: ${removeSecrets(result.problem ?? "").text.slice(0, 3_000)}\nIf the input is right, repair it: call run_code with start_from "${name}", the same files, and this error in the task.`;
         usedRoute("saved_tool");
-        return outcome(result);
+        return outcome(result, send);
       },
     },
     {
@@ -281,11 +292,11 @@ export function buildTools(p: {
     {
       name: "download_file",
       description: "Downloads one file from a public web address. The result can then be sent or used.",
-      input: { url: z.string() },
+      input: { url: z.string(), send: sendResults },
       check: ({ url }) => ({ target: checkWebAddress(url) }),
-      run: async ({ url }) => {
+      run: async ({ url, send }) => {
         const result = await control.download({ requestId, url: checkWebAddress(url), folder: files.newJob() });
-        return result.ok ? outcome(result) : `The download failed: ${result.problem}`;
+        return result.ok ? outcome(result, send) : `The download failed: ${result.problem}`;
       },
     },
     {
@@ -315,7 +326,7 @@ export function buildTools(p: {
         const file = files.get(result);
         if (replace) {
           const original = files.get(replace);
-          await sendOne(result, `Edited copy of ${original.name}`);
+          if (!sent.has(result)) await sendOne(result, `Edited copy of ${original.name}`);
           const answer = await control.replaceFile({ requestId, original: original.path, originalSha256: await files.originalHash(original.path), replica: file.path, summary: change ?? "see the attached copy" });
           if (answer.approved) note(`Replaced ${original.name} (file ${replace})`);
           return `${answer.message}${answer.comment ? ` The owner wrote: ${answer.comment}` : ""}`;

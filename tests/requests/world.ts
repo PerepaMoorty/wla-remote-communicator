@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -56,7 +56,14 @@ export async function startWorld(t: Pick<TestContext, "after">, options: { gmail
   const { control, stop } = await startControl({ folders, config, gmailRootUrl: gmail.rootUrl });
   steps.push(stop);
   const sent: Outgoing[] = [];
-  const bridge = await connect({ role: "bridge", keys: folders.keys, handlers: { send: (message: Outgoing) => { sent.push(message); if (options.verbose) console.log(`\n${message.text}${message.file ? ` [file ${message.file.name} as ${message.file.as}]` : ""}`); } } });
+  const bridge = await connect({ role: "bridge", keys: folders.keys, handlers: { send: (message: Outgoing) => {
+    if (message.file) { // the copy in the outbox is deleted after sending
+      const kept = join(data, "phone", String(sent.length), message.file.name);
+      mkdirSync(dirname(kept), { recursive: true });
+      copyFileSync(message.file.path, kept);
+      message = { ...message, file: { ...message.file, path: kept } };
+    }
+    sent.push(message); if (options.verbose) console.log(`\n${message.text}${message.file ? ` [file ${message.file.name} as ${message.file.as}]` : ""}`); } } });
   steps.push(() => bridge.close());
 
   const env = { ...process.env, WLA_DATA: data, WLA_PYTHON: PYTHON, WLA_MODELS: join(CACHE, "wla-models") };

@@ -77,6 +77,7 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       const send = (as: "document" | "photo", text: string) =>
         control.messages.add(requestId, text, { file: { path, sha256: hash, name: basename(name), as } satisfies Outgoing["file"] });
       send("document", caption ?? name);
+      control.log.write({ requestId, event: "result", tool: "send_file", target: name, detail: { sha256: hash } });
       if (PHOTO_TYPES.has(extname(name).toLowerCase())) send("photo", "Preview");
     },
 
