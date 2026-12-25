@@ -125,7 +125,7 @@ export function buildTools(p: {
   return [
     {
       name: "search_files",
-      description: "Finds files on the laptop. Fill in only what the request says. Several fields together narrow the search. Dates are strict and mean when the file was last changed.",
+      description: "Finds files on the laptop. Fill in only what the request says. Several fields together narrow the search. Dates are strict and mean when the file was last changed. Leave them out when a month or year says what the file is about, as in \"expenses in March\".",
       input: {
         name: z.string().optional().describe("Words from the file name"),
         text: z.string().optional().describe("Words inside the file"),

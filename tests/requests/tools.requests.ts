@@ -39,6 +39,8 @@ runCases([
       assert.ok(result.row.tokens_used! < expenses.tokens * 0.8, `${result.row.tokens_used} tokens now, ${expenses.tokens} the first time`);
     },
   },
+  { say: "what did i spend on travel in march 2026", says: /1,?500/ },
+  { say: "the same for february", why: "repeats the task before it", says: /900/ },
   { say: "what did i spend on travel and food together in march 2026", says: /2,?200/, answer: approveOnly(/nothing/) },
   {
     say: "in the orion proposal change 12 january to 19 january", why: "AT-27, not approved", answer: approveOnly(/nothing/),
