@@ -6,7 +6,7 @@ import {
   type AgentHandlers, type Answer, type BridgeHandlers, type Config, type DesktopHandlers, type Folders, type Incoming,
   type Route, type RunnerHandlers, type RunResult,
 } from "@wla/shared";
-import { HELP, readCommand, showStatus, type Command } from "./commands.ts";
+import { help, readCommand, showStatus, type Command } from "./commands.ts";
 import { AuditLog, readPeriod, shorten, showTime } from "./log.ts";
 import { Messages } from "./messages.ts";
 import { ToolRegistry } from "./tools.ts";
@@ -420,7 +420,7 @@ export class Control {
     };
     this.intentNow(requestId, command.name, "tool" in command ? command.tool : "period" in command ? command.period : "laptop");
     switch (command.name) {
-      case "help": return HELP;
+      case "help": return help(this.config.marker);
       case "status": return showStatus(await desktop().status());
       case "stop": return ""; // handled when the message arrives
       case "tools": {

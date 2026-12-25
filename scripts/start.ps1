@@ -23,7 +23,7 @@ if ($check.ok -ne $true) { throw "$($check.opened) items can be opened that shou
 "Permissions are right ($($check.tries) tries, nothing opened that should be closed)."
 if ($check.locked) { "Note: $($check.locked) folders were locked by another program, so their contents were not checked. The folders themselves are closed." }
 
-Invoke-Node "packages\control\src\allow-requests.ts"        # ends an earlier "#ai stop"
+Invoke-Node "packages\control\src\allow-requests.ts"        # ends an earlier "&ai stop"
 $found | Enable-ScheduledTask | Out-Null
 foreach ($name in $services.Keys) { Start-ScheduledTask -TaskPath $tasks -TaskName $name }
 Start-Sleep -Seconds 10

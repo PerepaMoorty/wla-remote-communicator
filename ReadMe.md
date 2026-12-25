@@ -3,7 +3,7 @@
 Write to yourself on WhatsApp, and your laptop answers. It finds and sends files, converts and edits documents, writes Gmail drafts, looks things up, and writes small programs for tasks it does not know yet.
 
 ```text
-You:    #ai send the signed Flint contract as pdf
+You:    &ai send the signed Flint contract as pdf
 Agent:  Flint_contract_signed.pdf
 Agent:  Here is the signed contract, last changed on 3 December.
 ```
@@ -14,7 +14,7 @@ It runs on Windows 11 with your existing Claude plan. Files are searched on the 
 
 - **It sees only your self-chat.** Messages from other chats are dropped before they are decrypted.
 - **Passwords, keys, browser data and folders you choose are closed** by Windows itself, because the agent runs under its own accounts. The agent's own checks are a second barrier.
-- **It works on copies.** An original changes only after you reply `yes` to the exact change, and `#ai undo` brings it back.
+- **It works on copies.** An original changes only after you reply `yes` to the exact change, and `&ai undo` brings it back.
 - **It cannot send email.** It only makes drafts.
 - **You approve by replying `yes`** to the message that shows the exact action. Typed only; a voice note never approves anything.
 - **Files that could contact a website are not opened by themselves**: web pages and programs never, files the agent made only after your `yes`.
@@ -23,18 +23,18 @@ It runs on Windows 11 with your existing Claude plan. Files are searched on the 
 
 ## Using it
 
-Start a message with `#ai`, or reply to a message from the agent. In a voice note, start with "Agent".
+Start a message with `&ai`, or reply to a message from the agent. In a voice note, start with "Agent".
 
 | Send | What it does |
 | --- | --- |
-| `#ai` and a request in your own words | Does it, or asks when something is unclear |
-| `#ai status` | Shows processor, memory, disks, battery and the state of the agent |
-| `#ai stop` | Ends everything. Start again on the laptop with `scripts\start.ps1` |
-| `#ai undo` | Restores the last file it replaced, for 30 days. Typed only |
-| `#ai show my tools` | Lists the saved tools |
-| `#ai disable tool <name>`, `restore tool <name>` | Switches a saved tool off or on |
-| `#ai what did you do today?` | Shows the log |
-| `#ai help` | Shows examples |
+| `&ai` and a request in your own words | Does it, or asks when something is unclear |
+| `&ai status` | Shows processor, memory, disks, battery and the state of the agent |
+| `&ai stop` | Ends everything. Start again on the laptop with `scripts\start.ps1` |
+| `&ai undo` | Restores the last file it replaced, for 30 days. Typed only |
+| `&ai show my tools` | Lists the saved tools |
+| `&ai disable tool <name>`, `restore tool <name>` | Switches a saved tool off or on |
+| `&ai what did you do today?` | Shows the log |
+| `&ai help` | Shows examples |
 
 ## Installing it
 

@@ -23,6 +23,10 @@ test("accepts marked text however the marker is written, and passes it without t
     assert.deepEqual(read({ conversation: text }), { kind: "text", id: "A1", sentAt: SENT * 1000, text: "find it", marked: true, replyTo: null });
   }
   assert.equal((read({ conversation: "#ai" }) as { text: string }).text, "");
+  // Another token from the configuration, and the old one no longer counts
+  const token = (conversation: string) => readMessage(make({ conversation }), me, "&ai");
+  assert.equal(token("&ai find it")?.kind, "text");
+  assert.equal(token("#ai find it"), null);
   assert.equal(readMessage(make({ conversation: "#bot hi" }), me, "#bot")?.kind, "text");
   const long = `#ai ${"a long paragraph\n".repeat(500)}end`;
   assert.equal((read({ extendedTextMessage: { text: long } }) as { text: string }).text, long.slice(4));

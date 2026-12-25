@@ -63,7 +63,7 @@ export async function startControl(options: { folders: Folders; config: Config; 
     onRefused: (reason) => control.log.write({ event: "blocked", tool: "connection", detail: { reason } }),
   });
   const timer = setInterval(() => control.tick(), 1_000);
-  console.log(control.stopped ? "control is running, but stopped by #ai stop" : "control is running");
+  console.log(control.stopped ? "control is running, but stopped by &ai stop" : "control is running");
   const stop = async () => {
     clearInterval(timer);
     await server!.close();

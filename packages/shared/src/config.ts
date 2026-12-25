@@ -6,7 +6,7 @@ const folder = z.string().refine(isAbsolute, "must be a full path");
 const hours = z.number().int().positive();
 
 export const configSchema = z.strictObject({
-  marker: z.string().regex(/^#\w+$/, "must be # followed by a word").default("#ai"),
+  marker: z.string().regex(/^[#&]\w+$/, "must be # or & followed by a word").default("&ai"),
   voiceKeyword: z.string().min(1).default("agent"),
   expiryHours: hours.default(72),
   replyTimeoutHours: hours.default(24),

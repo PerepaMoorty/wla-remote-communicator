@@ -3,9 +3,9 @@
   "type": "object",
   "properties": {
     "marker": {
-      "default": "#ai",
+      "default": "&ai",
       "type": "string",
-      "pattern": "^#\\w+$"
+      "pattern": "^[#&]\\w+$"
     },
     "voiceKeyword": {
       "default": "agent",

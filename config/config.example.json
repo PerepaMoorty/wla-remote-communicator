@@ -1,5 +1,5 @@
 {
-  "marker": "#ai",
+  "marker": "&ai",
   "voiceKeyword": "agent",
   "expiryHours": 72,
   "replyTimeoutHours": 24,

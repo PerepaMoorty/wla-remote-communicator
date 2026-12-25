@@ -22,15 +22,15 @@ export function readCommand(text: string): Command | null {
   return previous ? { name: "tool", action: "previous", tool: previous[1]! } : null;
 }
 
-export const HELP = `Send a request like these:
-#ai status
-#ai send the invoice PDF that mentions "Flint"
-#ai draft a mail from work to Ravi saying the session moves to Friday
-#ai convert the agenda Word file to PDF
-#ai what did you do today?
-#ai show my tools
-#ai undo (restores the last file I replaced)
-#ai stop (halts everything until you restart me at the laptop)
+export const help = (marker: string) => `Send a request like these:
+${marker} status
+${marker} send the invoice PDF that mentions "Flint"
+${marker} draft a mail from work to Ravi saying the session moves to Friday
+${marker} convert the agenda Word file to PDF
+${marker} what did you do today?
+${marker} show my tools
+${marker} undo (restores the last file I replaced)
+${marker} stop (halts everything until you restart me at the laptop)
 Or send a voice note that begins with "agent".`;
 
 export function showStatus(status: LaptopStatus): string {
