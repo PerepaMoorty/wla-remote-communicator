@@ -15,7 +15,11 @@ Stop the M0 bridge if it is still running. Then, in an administrator window:
 Remove-Item -Recurse C:\ProgramData\WhatsAppLaptopAgent-M0-jobs
 ```
 
-This also removes Python 3.14 if the test installed it. Step 2 puts it back.
+If it stops with "Python was not removed", keep Python: step 2 needs the same version. Everything else is gone by then, except the folder with the test passwords. Delete that:
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\WhatsAppLaptopAgent-M0-runner"
+```
 
 ## 2. Node, Python and the packages
 
