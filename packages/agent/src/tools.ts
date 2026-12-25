@@ -42,7 +42,7 @@ export function buildTools(p: {
     // People name a file by what is in it: "my garden note"
     if (!total && query.name && !query.text) ({ matches, total } = await search(index, worker, { ...query, name: undefined, text: query.name, limit: config.maxResults }));
     if (!matches.length) return "No matches.";
-    if (matches.some((match) => match.excerpt)) await privateRead();
+    await privateRead(); // names of files are private too
     const lines = matches.map((match) => {
       note(`File ${match.id}: ${match.name} in ${showFolder(match.folder)}, ${match.modified}`);
       return `ID ${match.id} | ${match.name} | ${showFolder(match.folder)} | ${match.modified} | found by ${match.matchedBy}${match.excerpt ? ` | "${removeSecrets(match.excerpt).text}"` : ""}`;

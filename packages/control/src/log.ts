@@ -74,11 +74,14 @@ export class AuditLog {
 
     const lines = requests.slice(-MAX_REQUESTS).map((request) => {
       const own = events.filter((event) => event.request_id === request.id);
-      const steps = own.filter((event) => event.event === "intent").map((event) => event.tool!);
-      const counts = [...new Set(steps)].map((tool) => { const n = steps.filter((s) => s === tool).length; return n > 1 ? `${tool} x${n}` : tool; });
+      const intents = own.filter((event) => event.event === "intent");
+      const byControl = (event: Row) => /"by":"control"/.test(event.detail ?? "");
+      const count = (steps: string[]) => [...new Set(steps)].map((step) => { const n = steps.filter((s) => s === step).length; return n > 1 ? `${step} x${n}` : step; }).join(", ");
+      const steps = count(intents.filter((event) => !byControl(event)).map((event) => event.tool!));
+      const carriedOut = count(intents.filter(byControl).map((event) => event.tool!.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)));
       const blocked = own.filter((event) => event.event === "blocked");
       return `${showTime(request.sent_at)} "${shorten(request.text, 80)}": ${request.state}` +
-        (counts.length ? `\n   Steps: ${counts.join(", ")}` : "") +
+        (steps ? `\n   Steps: ${steps}` : "") + (carriedOut ? `\n   Carried out: ${carriedOut}` : "") +
         blocked.map((event) => `\n   Blocked: ${event.tool ?? "action"}${reason(event)}`).join("");
     });
     const elsewhere = events.filter((event) => !event.request_id && ["blocked", "error", "stop"].includes(event.event));
@@ -100,6 +103,9 @@ function reason(event: Row): string {
     return "";
   }
 }
+
+/** Text from the agent for an approval, on one line, so that it cannot look like a part of the approval itself. */
+export const oneLine = (text: string) => text.replace(/[\p{C}\s]+/gu, " ").trim();
 
 export const shorten = (text: string, length: number) => {
   const line = text.replace(/\s+/g, " ").trim();

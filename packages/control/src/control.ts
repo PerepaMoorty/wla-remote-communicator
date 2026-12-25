@@ -2,7 +2,7 @@ import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
-  afterKeyword, canonicalJson, readMarker, sha256, ShownError,
+  afterKeyword, canonicalJson, readMarker, removeSecrets, sha256, ShownError,
   type AgentHandlers, type Answer, type BridgeHandlers, type Config, type DesktopHandlers, type Folders, type Incoming,
   type Route, type RunnerHandlers, type RunResult,
 } from "@wla/shared";
@@ -47,6 +47,7 @@ const HOUR = 60 * MINUTE;
 const ANNOUNCE_AFTER = MINUTE;
 const DUPLICATE_WITHIN = 2 * MINUTE;
 const DELAYED_AFTER = 2 * MINUTE;
+const MAX_APPROVAL = 3_000; // characters; longer messages are split
 const MAX_ATTEMPTS = 2; // a request that keeps crashing the agent is given up
 
 class Cancelled extends Error {}
@@ -366,10 +367,17 @@ export class Control {
     const heard = row.source === "voice" ? `Heard: "${shorten(row.text, 200)}"\n` : "";
     try {
       let result: RunResult;
-      if (command) {
+      if (command && row.source === "voice" && ["undo", "tool"].includes(command.name)) {
+        result = { ok: true, text: "Please type this command, because a word could be misheard.", summary: "", route: "direct", tokens: 0, failedStep: null };
+      } else if (command) {
         const text = await this.#runCommand(row.id, command);
         result = { ok: true, text, summary: shorten(text, 300), route: "direct", tokens: 0, failedStep: null };
       } else {
+        // The earlier task may have read private files after this message arrived, and its record is passed on here
+        if (row.parent_id && this.request(row.parent_id)?.private_read) {
+          this.markPrivate(row.id);
+          row.private_read = 1;
+        }
         result = await this.#links.agent()!.run({
           requestId: row.id, text: row.text, sentAt: row.sent_at, delayed,
           context: this.#context(row), privateRead: row.private_read === 1,
@@ -527,6 +535,9 @@ export class Control {
   async approve(requestId: string, describe: () => Promise<{ action: Record<string, unknown>; text: string }>): Promise<Answer> {
     for (;;) {
       const { action, text } = await describe();
+      // What I read must be everything, in one message: nothing hidden as a secret and nothing pushed out of sight
+      if (removeSecrets(text).found) throw new ShownError("This was not done, because its description contains what looks like a password or key, which I would have to hide from you");
+      if (text.length > MAX_APPROVAL) throw new ShownError("This was not done, because its description is too long to show you in one message");
       const hash = sha256(canonicalJson({ requestId, ...action }));
       let messageId = "";
       const reply = await this.#wait(requestId, `Approval needed\n${text}\nReply to this message with yes or no.`, true, (id) => {
@@ -555,6 +566,26 @@ export class Control {
     const task = this.#task(requestId);
     if (task.gate) await task.gate;
     this.intentNow(requestId, tool, target, detail);
+  }
+
+  checkRunning(requestId: string): void {
+    this.#task(requestId);
+  }
+
+  /** Control's own record of what the agent makes it do. It does not depend on what the agent reports about itself. */
+  async carryOut(requestId: string, method: string, target: string): Promise<void> {
+    const task = this.#task(requestId);
+    if (task.gate) await task.gate;
+    this.#task(requestId);
+    this.log.write({ requestId, event: "intent", tool: method, target, detail: { by: "control" } });
+  }
+
+  /** Remembers files that the agent made or changed, because opening one could contact a website. */
+  rememberFile(path: string): void {
+    this.#seen(`made:${path.toLowerCase()}`);
+  }
+  madeByAgent(path: string): boolean {
+    return this.#seen(`made:${path.toLowerCase()}`, false);
   }
 
   intentNow(requestId: string, tool: string, target: string, detail?: unknown): void {

@@ -188,8 +188,8 @@ test("tools: approve, find, run, new version, old version kept (FR-23 to FR-27)"
   assert.match(h.last(), /Save this as a tool[\s\S]*Uses the internet: no/);
   await h.say("yes", { replyTo: h.sent.at(-1)!.id });
   assert.deepEqual(await saving, { approved: true, comment: null, name: "word-to-pdf", version: 1 });
-  assert.equal(h.api.findTools({ query: "make my word document a pdf" })[0].name, "word-to-pdf");
-  assert.deepEqual(h.api.findTools({ query: "zebra" }), []);
+  assert.equal((await h.api.findTools({ query: "make my word document a pdf" }))[0].name, "word-to-pdf");
+  assert.deepEqual(await h.api.findTools({ query: "zebra" }), []);
 
   await assert.rejects(h.api.saveTool({ requestId: id, folder: writeTool(h, id, "v2") }), /already exists/);
   saving = h.api.saveTool({ requestId: id, folder: writeTool(h, id, "v2"), replaces: "word-to-pdf" });
@@ -204,7 +204,7 @@ test("tools: approve, find, run, new version, old version kept (FR-23 to FR-27)"
   assert.equal((await h.api.runTool({ requestId: id, name: "word-to-pdf", folder })).ok, true);
   h.control.tools.setEnabled("word-to-pdf", false);
   await assert.rejects(h.api.runTool({ requestId: id, name: "word-to-pdf", folder }), /disabled/);
-  assert.deepEqual(h.api.findTools({ query: "word pdf" }), []);
+  assert.deepEqual(await h.api.findTools({ query: "word pdf" }), []);
 });
 
 test("changing the candidate after the question does not change what is saved", async (t) => {

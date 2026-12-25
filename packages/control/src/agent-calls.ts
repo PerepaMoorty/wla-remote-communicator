@@ -1,11 +1,11 @@
 import { basename, dirname, extname, join } from "node:path";
 import {
-  hashFile, hashFolder, isInside, realPath, sha256, ShownError,
+  hashFile, hashFolder, isInside, isRunnableType, realPath, sha256, ShownError,
   type AgentCalls, type Draft, type EmailSample, type Handlers, type JobResult, type Outgoing,
 } from "@wla/shared";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Control, Links } from "./control.ts";
-import { shorten } from "./log.ts";
+import { oneLine, shorten } from "./log.ts";
 
 /** What the Gmail module offers. There is no function that sends or deletes mail (SR-06). */
 export type Gmail = {
@@ -22,6 +22,12 @@ export type Patterns = {
 };
 
 const PHOTO_TYPES = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+
+// These change nothing and reveal nothing private, or are the agent's own notes for the log
+const NOT_RECORDED = new Set(["intent", "blocked", "result", "privateRead", "status", "findTools", "toolFolder", "emailAccounts"]);
+// The agent may report how something ended after its request was cancelled
+const AFTERWARDS = new Set(["blocked", "result"]);
+const LONG_FIELDS = new Set(["requestId", "text", "question", "body", "notes", "summary", "reason", "options"]);
 
 type Async<T> = { [K in keyof T]: T[K] extends (p: infer P) => infer R ? (p: P) => R | Promise<R> : never };
 
@@ -57,14 +63,30 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
     if (!control.request(requestId)?.private_read) return { approved: true, comment: null };
     return control.approve(requestId, async () => ({
       action: { kind: "web", what },
-      text: `Use the web: ${what}\nThis request has already read your files or emails, so check that nothing private is in that text.`,
+      text: `Use the web: ${oneLine(what)}\n${PRIVATE_WARNING}`,
     }));
   }
 
+  /** What a program with internet access gets to see, as it really is in its folder. */
+  async function jobContents(requestId: string, job: string) {
+    const { inputs = {} } = JSON.parse(readFileSync(join(job, "input.json"), "utf8")) as { inputs?: unknown };
+    const folder = join(job, "in");
+    const files = existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory()).map((entry) => entry.name) : [];
+    if (files.length) control.markPrivate(requestId);
+    const given = oneLine(JSON.stringify(inputs));
+    return {
+      hash: await hashFolder(job, ["out", "tmp"]),
+      inputs: JSON.stringify(inputs),
+      text: `Files it can read: ${files.map(oneLine).join(", ") || "none"}\nInputs: ${given === "{}" ? "none" : given.length > 1_000 ? `${given.slice(0, 1_000)}… and ${given.length - 1_000} more characters` : given}` +
+        (control.request(requestId)?.private_read ? `\n${PRIVATE_WARNING}` : ""),
+    };
+  }
+
   const calls: Async<AgentCalls> = {
-    intent: ({ requestId, tool, target, detail }) => control.intent(requestId, tool, target, detail),
-    blocked: ({ requestId, tool, target, reason }) => control.log.write({ requestId, event: "blocked", tool, target, detail: { reason } }),
-    result: ({ requestId, tool, target, ok, detail }) => control.log.write({ requestId, event: ok ? "result" : "error", tool, target, detail }),
+    // Rows that the agent writes about itself always say so
+    intent: ({ requestId, tool, target, detail }) => control.intent(requestId, tool, target, { ...(detail as object), by: "agent" }),
+    blocked: ({ requestId, tool, target, reason }) => control.log.write({ requestId, event: "blocked", tool, target, detail: { reason, by: "agent" } }),
+    result: ({ requestId, tool, target, ok, detail }) => control.log.write({ requestId, event: ok ? "result" : "error", tool, target, detail: { ...(detail as object), by: "agent" } }),
     privateRead: ({ requestId }) => control.markPrivate(requestId),
     webAllowed: ({ requestId, what }) => webAllowed(requestId, what),
 
@@ -77,16 +99,25 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       const send = (as: "document" | "photo", text: string) =>
         control.messages.add(requestId, text, { file: { path, sha256: hash, name: basename(name), as } satisfies Outgoing["file"] });
       send("document", caption ?? name);
-      control.log.write({ requestId, event: "result", tool: "send_file", target: name, detail: { sha256: hash } });
       if (PHOTO_TYPES.has(extname(name).toLowerCase())) send("photo", "Preview");
     },
 
     status: () => desktop().status(),
-    openItem: ({ requestId, app, path }) => change(requestId, `opening ${app ?? basename(path ?? "")}`, async () => {
-      const result = await desktop().open({ app, path });
-      if (result.opened) control.recordChange(requestId, `opened ${app ?? basename(path ?? "")}`);
-      return result;
-    }),
+    async openItem({ requestId, app, path }) {
+      // Office and PDF files can load things from a website when they are opened, and so send out text the agent put in them
+      if (path && control.madeByAgent(realPath(path))) {
+        const answer = await control.approve(requestId, async () => ({
+          action: { kind: "open", path, hash: await hashFile(path) },
+          text: `Open a file that I made or changed: ${showPath(control, path)}\nSome files contact websites when they are opened.`,
+        }));
+        if (!answer.approved) return { opened: false, message: `The owner did not approve opening it${answer.comment ? ` and wrote: ${answer.comment}` : ""}.` };
+      }
+      return change(requestId, `opening ${app ?? basename(path ?? "")}`, async () => {
+        const result = await desktop().open({ app, path });
+        if (result.opened) control.recordChange(requestId, `opened ${app ?? basename(path ?? "")}`);
+        return result;
+      });
+    },
     closeApp: ({ requestId, app }) => change(requestId, `closing ${app}`, async () => {
       const result = await desktop().close({ app });
       if (result.closed) control.recordChange(requestId, `closed ${app}`);
@@ -95,6 +126,7 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
 
     async replaceFile({ requestId, original, originalSha256, replica, summary }) {
       const source = jobFolder(requestId, replica);
+      if (isRunnableType(original)) throw new ShownError("Programs and scripts are never changed");
       let replicaSha256 = "";
       const answer = await control.approve(requestId, async () => {
         replicaSha256 = await hashFile(source);
@@ -102,11 +134,12 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
         if (!control.messages.fileWasSent(requestId, replicaSha256)) throw new ShownError("The edited copy must be sent to me before I can approve it");
         return {
           action: { kind: "replace", original, originalSha256, replicaSha256 },
-          text: `Replace: ${showPath(control, original)}\nChange: ${summary}\nThe edited copy is attached above. The original will be kept for ${control.config.backupDays} days.`,
+          text: `Replace: ${showPath(control, original)}\nChange: ${shorten(oneLine(summary), 600)}\nThe edited copy is attached above. The original will be kept for ${control.config.backupDays} days.`,
         };
       });
       if (!answer.approved) return { ...answer, message: "Not approved. The original is unchanged." };
       const result = await change(requestId, `replacing ${basename(original)}`, () => desktop().replace({ original, originalSha256, replica: source, replicaSha256 }));
+      if (result.done) control.rememberFile(original);
       if (result.done) control.recordChange(requestId, `replaced ${showPath(control, original)} ("undo" restores it)`);
       return { ...answer, approved: result.done, message: result.message };
     },
@@ -119,6 +152,7 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       });
       if (!answer.approved) return { ...answer, message: "Not approved. Nothing was saved." };
       const result = await change(requestId, `saving ${basename(target)}`, () => desktop().saveNew({ source: file, sha256: hash, target }));
+      if (result.done) control.rememberFile(target);
       if (result.done) control.recordChange(requestId, `saved ${showPath(control, target)}`);
       return { ...answer, approved: result.done, message: result.message };
     },
@@ -131,6 +165,7 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
         const target = join(control.config.outputFolder, `${stem}${copy > 1 ? ` (${copy})` : ""}${type}`);
         const result = await change(requestId, `saving ${name}`, () => desktop().saveNew({ source: file, sha256: hash, target }));
         if (result.done) {
+          control.rememberFile(target);
           control.recordChange(requestId, `saved ${showPath(control, target)}`);
           return { path: target };
         }
@@ -141,21 +176,22 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
 
     async runCode({ requestId, folder, internet = false, reason = "" }) {
       const job = jobFolder(requestId, folder);
+      let jobHash: string | undefined;
       if (internet) {
         const answer = await control.approve(requestId, async () => {
           const code = readFileSync(join(job, "main.py"), "utf8");
-          const input = JSON.parse(readFileSync(join(job, "input.json"), "utf8")) as { inputs?: unknown; files?: Record<string, string[]> };
-          const files = Object.values(input.files ?? {}).flat().map((file) => basename(file));
-          const sites = [...new Set(`${code}\n${JSON.stringify(input.inputs ?? {})}`.match(/https?:\/\/[^\s"'<>\\)]+/g) ?? [])].slice(0, 8);
+          const { hash, inputs, text } = await jobContents(requestId, job);
+          const sites = [...new Set(`${code}\n${inputs}`.match(/https?:\/\/[^\s"'<>\\)]+/g) ?? [])];
+          jobHash = hash;
           return {
-            action: { kind: "internet code", code: sha256(code), input: sha256(JSON.stringify(input)), files: await hashFolder(join(job, "in")).catch(() => "none") },
-            text: `Run new code with internet access\nWhy: ${shorten(reason, 300)}\nAddresses it names: ${sites.join(", ") || "none"}\nFiles it can read: ${files.join(", ") || "none"}`,
+            action: { kind: "internet code", hash },
+            text: `Run new code with internet access\nWhy: ${shorten(oneLine(reason), 300)}\nAddresses it names: ${sites.slice(0, 8).map((site) => shorten(oneLine(site), 100)).join(", ") || "none"}${sites.length > 8 ? ` and ${sites.length - 8} more` : ""}\n${text}`,
           };
         });
         if (!answer.approved) return { ...failed("The internet access was not approved"), ...answer };
         control.markChanging(requestId);
       }
-      const result = await runner(internet).run({ jobId: requestId, folder: job, internet, ...limits() });
+      const result = await runner(internet).run({ jobId: requestId, folder: job, internet, ...limits(), jobHash });
       return { ...result, approved: true, comment: null };
     },
     async addPackage({ requestId, folder, name, version, reason }) {
@@ -163,7 +199,7 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || !/^\d[\w.]*$/.test(version)) throw new ShownError("A package needs a plain name and an exact version");
       const answer = await control.approve(requestId, async () => ({
         action: { kind: "package", name, version },
-        text: `Install the Python package: ${name}, version ${version}\nWhy: ${shorten(reason, 300)}\nIt is used only for this task or the tool made from it. Check the spelling of the name.`,
+        text: `Install the Python package: ${name}, version ${version}\nWhy: ${shorten(oneLine(reason), 300)}\nIt is used only for this task or the tool made from it. Check the spelling of the name.`,
       }));
       if (!answer.approved) return { ...answer, message: "Not approved. Nothing was installed." };
       const result = await runner(true).addPackage({ jobId: requestId, folder: job, name, version });
@@ -190,24 +226,33 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
         throw new ShownError(`The tool ${name} was not run, because its files are not the ones you approved`);
       }
       const { internet } = control.tools.summary(tool);
+      let jobHash: string | undefined;
       if (internet) {
-        const answer = await webAllowed(requestId, `run the tool ${name}, which uses the internet`);
-        if (!answer.approved) return { ...failed("The internet access was not approved"), ...answer };
+        jobHash = (await jobContents(requestId, job)).hash;
+        if (control.request(requestId)!.private_read) {
+          const answer = await control.approve(requestId, async () => {
+            const { hash, text } = await jobContents(requestId, job);
+            jobHash = hash;
+            return { action: { kind: "internet tool", name, version: tool.version, hash }, text: `Run the saved tool ${name}, which uses the internet\n${text}` };
+          });
+          if (!answer.approved) return { ...failed("The internet access was not approved"), ...answer };
+        }
       }
-      const result = await runner(internet).run({ jobId: requestId, folder: job, internet, ...limits(), toolFolder: files, toolHash: tool.files_hash });
+      const result = await runner(internet).run({ jobId: requestId, folder: job, internet, ...limits(), toolFolder: files, toolHash: tool.files_hash, jobHash });
       control.tools.recordRun(name, tool.version, result.ok);
       return { ...result, approved: true, comment: null };
     },
     async saveTool({ requestId, folder, replaces }) {
       const staged = await control.tools.stage(jobFolder(requestId, folder));
-      const { name, description, internet } = staged.manifest;
+      const { name, description, internet, inputs } = staged.manifest;
+      const packages = existsSync(join(staged.folder, "packages")) ? readdirSync(join(staged.folder, "packages")).filter((entry) => entry.endsWith(".dist-info")).map((entry) => entry.slice(0, -10)) : [];
       try {
         const existing = control.tools.current(name);
         if (existing && replaces !== name) throw new ShownError(`A tool called ${name} already exists. Extend it, or use another name.`);
         if (replaces && !existing) throw new ShownError(`There is no saved tool called ${replaces}`);
         const answer = await control.approve(requestId, async () => ({
           action: { kind: "tool", name, version: staged.version, hash: await hashFolder(staged.folder) },
-          text: `${existing ? `Replace the tool ${name} (version ${existing.version}) with a new version` : `Save this as a tool, so it is faster next time: ${name}`}\nWhat it does: ${description}\nUses the internet: ${internet ? "yes" : "no"}${existing ? "\nThe old version is kept." : ""}`,
+          text: `${existing ? `Replace the tool ${name} (version ${existing.version}) with a new version` : `Save this as a tool, so it is faster next time: ${name}`}\nWhat it does: ${oneLine(description)}\nIt asks for: ${Object.entries(inputs).map(([input, { description: about }]) => oneLine(`${input}${about ? ` (${about})` : ""}`)).join("; ") || "nothing"}\n${packages.length ? `Extra packages: ${packages.map(oneLine).join(", ")}\n` : ""}Uses the internet: ${internet ? "yes" : "no"}${existing ? "\nThe old version is kept." : ""}`,
         }));
         if (answer.approved) {
           control.markChanging(requestId);
@@ -231,6 +276,7 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
     },
     savePattern: ({ account, kind, notes }) => patterns.save(account, kind, notes),
     createDraft: ({ requestId, account, to, subject, body, kind }) => change(requestId, `creating a draft in ${account}`, async () => {
+      control.markPrivate(requestId); // the address may be looked up in my sent mail
       const draft = await gmail.createDraft({ account, to, subject, body });
       const uses = kind ? patterns.countUse(account, kind) : 0;
       control.recordChange(requestId, `created the draft "${shorten(draft.subject, 80)}" in ${account} [${draft.draftId}]`);
@@ -238,6 +284,7 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       return { ...draft, uses };
     }),
     updateDraft: ({ requestId, draftId, to, subject, body }) => change(requestId, "updating a draft", async () => {
+      control.markPrivate(requestId); // the draft can hold text that I added in Gmail
       const draft = await gmail.updateDraft({ draftId, to, subject, body });
       control.recordChange(requestId, `updated the draft "${shorten(draft.subject, 80)}" in ${draft.account} [${draft.draftId}]`);
       control.messages.add(requestId, showDraft("Draft updated, not sent", draft));
@@ -251,8 +298,18 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       return control.log.report(start, end);
     },
   };
-  return calls as Handlers;
+
+  // Whatever the agent says about itself, control checks that the request is running and records the call first (SR-09, AR-03)
+  return Object.fromEntries(Object.entries(calls).map(([method, call]) => [method, async (params: any) => {
+    if (!NOT_RECORDED.has(method)) {
+      const shown = Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => !LONG_FIELDS.has(key)));
+      await control.carryOut(params?.requestId, method, shorten(JSON.stringify(shown), 500));
+    } else if (params?.requestId !== undefined && !AFTERWARDS.has(method)) control.checkRunning(params.requestId);
+    return (call as (params: unknown) => unknown)(params);
+  }]));
 }
+
+const PRIVATE_WARNING = "This request has already read your files or emails, so check that nothing private is in that text.";
 
 const failed = (problem: string): JobResult => ({ ok: false, text: "", outputs: [], problem });
 
@@ -268,5 +325,5 @@ function inside(path: string, folder: string, name: string): string {
 /** A short path for messages, starting at the allowed folder instead of the drive. */
 function showPath(control: Control, path: string): string {
   const root = [...control.config.allowedRoots, control.config.outputFolder].find((folder) => isInside(path, folder));
-  return root ? join(basename(root), path.slice(root.length)) : path;
+  return oneLine(root ? join(basename(root), path.slice(root.length)) : path);
 }
