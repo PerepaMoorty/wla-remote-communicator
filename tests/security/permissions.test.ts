@@ -50,7 +50,7 @@ test("the check finds an open file, but not a closed file that is just being rep
     $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule $sid, 'FullControl', 'Allow'))
     (New-Object IO.FileInfo "$folder/open.txt").SetAccessControl($acl)
     $busy = Start-Job { while ($true) { try { [IO.File]::WriteAllText("$using:folder/busy.txt", 'x'); [IO.File]::Delete("$using:folder/busy.txt") } catch {} } }
-    while (-not (Test-Path "$folder/busy.txt")) { }
+    while (-not [IO.File]::Exists("$folder/busy.txt")) { }   # Test-Path can fail while the file is being deleted
     $rules = New-Object Wla.Rules @($sid.Value), @(), @(), @()
     $rules.Entries['Closed'] = [Wla.Entry[]]@(New-Object Wla.Entry $sid.Value, $true, 0x1F01FF)
     $signedIn = New-Object 'Collections.Generic.Dictionary[string,IntPtr]'; $signedIn[$sid.Value] = $me.Token
@@ -99,6 +99,34 @@ test("a folder that another program has locked passes only if the accounts canno
   assert.equal(run.status, 0, run.stderr);
   // Locked and blocking folders: when free, when locked and closed to all, when locked but one account gets in
   assert.deepEqual(run.stdout.trim().split(/\r?\n/), ["0 0", "1 0", "0 1"]);
+});
+
+const administrator = spawnSync("net.exe", ["session"]).status === 0;
+test("a folder that is closed even to administrators and SYSTEM is still walked", { skip: administrator ? false : "NOT TESTED: run this in an administrator window" }, (t) => {
+  const folder = join(testFolder(t), "closed");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "inside.txt"), "invented");
+  const run = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Path '${join(SCRIPTS, "windows.cs")}' -ReferencedAssemblies System.Core -IgnoreWarnings
+    $folder = '${folder}'
+    $acl = New-Object Security.AccessControl.DirectorySecurity; $acl.SetAccessRuleProtection($true, $false)
+    # Only the account "Local Service" may use it
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule ([Security.Principal.SecurityIdentifier]'S-1-5-19'), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    (New-Object IO.DirectoryInfo $folder).SetAccessControl($acl)
+    try {
+    try { [void][IO.Directory]::GetFiles($folder); 'open' } catch [UnauthorizedAccessException] { 'closed' }
+    $rules = New-Object Wla.Rules @('S-1-5-20'), @(), @(), @()
+    $rules.Entries['Closed'] = [Wla.Entry[]]@(New-Object Wla.Entry 'S-1-5-20', $true, 0x1F01FF)
+    foreach ($item in $rules.Walk(@($folder))) {
+      [void]$rules.Fix($item, $false)
+      "$(Split-Path $item.Path -Leaf) $(@([Wla.Native]::ReadPermissions($item.Path).DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -eq 'S-1-5-20' -and $_.AceType -eq 'AccessDenied' }).Count)"
+    }
+    "problems $($rules.Problems.Count)"
+    } finally { icacls $folder /reset /T /Q | Out-Null }`], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  // Closed to this window at first; then both the folder and the file inside are reached, and get the entry
+  assert.deepEqual(run.stdout.trim().split(/\r?\n/), ["closed", "closed 1", "inside.txt 1", "problems 0"]);
 });
 
 test("the scripts and the path checks secure the same names", () => {

@@ -69,6 +69,8 @@ namespace Wla
         /// <summary>Each folder and everything in it. A folder is listed only after the caller has handled it.</summary>
         public IEnumerable<Item> Walk(string[] folders)
         {
+            // Some of my folders are closed even to SYSTEM, which runs the daily check. Backup programs reach them in the same way
+            Native.Enable("SeBackupPrivilege", "SeRestorePrivilege");
             foreach (string folder in folders)
             {
                 var zone = Zone.Closed;
@@ -257,6 +259,28 @@ namespace Wla
         [DllImport("advapi32")] static extern int LsaRemoveAccountRights(IntPtr policy, byte[] sid, bool all, LsaText[] rights, int count);
         [DllImport("advapi32")] static extern int LsaNtStatusToWinError(int status);
         [DllImport("advapi32")] static extern int LsaClose(IntPtr policy);
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Privilege { public int Count; public long Id; public int State; }
+        [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LookupPrivilegeValueW(string system, string name, out long id);
+        [DllImport("advapi32", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+        [DllImport("advapi32", SetLastError = true)]
+        static extern bool AdjustTokenPrivileges(IntPtr token, bool none, ref Privilege wanted, int size, IntPtr before, IntPtr needed);
+
+        /// <summary>Switches on rights that this program has but that Windows leaves off. A right it does not have stays off.</summary>
+        public static void Enable(params string[] names)
+        {
+            IntPtr token;
+            if (!OpenProcessToken(new IntPtr(-1), 0x28, out token)) throw new Win32Exception();
+            try
+            {
+                foreach (string name in names)
+                {
+                    var wanted = new Privilege { Count = 1, State = 2 };
+                    if (!LookupPrivilegeValueW(null, name, out wanted.Id) || !AdjustTokenPrivileges(token, false, ref wanted, 0, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception();
+                }
+            }
+            finally { CloseHandle(token); }
+        }
 
         // The prefix allows paths longer than 260 characters
         static string Long(string path) { return "\\\\?\\" + path; }

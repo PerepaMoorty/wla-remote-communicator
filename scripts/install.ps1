@@ -84,13 +84,14 @@ foreach ($name in $services.Keys) {
     }
 }
 # Sets the permissions again and then proves them, at every start and once a day. SYSTEM can reach every file.
+# Priority 5 is normal. The default, 7, makes it wait for every other program, while requests wait for it.
 $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $steps = foreach ($script in 'apply-permissions', 'check-permissions') {
     New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File `"$program\scripts\$script.ps1`""
 }
 Register-ScheduledTask -TaskName 'permissions' -TaskPath $tasks -Force -Action $steps -User 'SYSTEM' -RunLevel Highest `
     -Trigger (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Daily -At '12:00') `
-    -Settings (New-ScheduledTaskSettingsSet @settings -ExecutionTimeLimit (New-TimeSpan -Hours 3) -Disable) | Out-Null
+    -Settings (New-ScheduledTaskSettingsSet @settings -Priority 5 -ExecutionTimeLimit (New-TimeSpan -Hours 3) -Disable) | Out-Null
 
 Get-ScheduledTask -TaskPath $tasks | Format-Table TaskName, State -AutoSize
 "Installed. Next: edit $config as administrator, sign in to the services (docs\installation.md), then start.ps1"
