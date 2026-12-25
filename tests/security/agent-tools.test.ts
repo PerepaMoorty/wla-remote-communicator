@@ -94,7 +94,7 @@ test("programs are not opened, and results cannot be saved as programs", async (
   const h = await setUp(t);
   await assert.rejects(h.use("open_item", { file: h.id("run.bat") }), /cannot be opened/);
   h.files.addResults([{ name: "a.txt", path: join(h.documents, "notes.txt"), size: 1 }]);
-  await assert.rejects(h.use("save_result", { result: "r1", name: "a.bat" }), /file type/);
+  await assert.rejects(h.use("save_result", { result: "r1", name: "a.bat" }), /cannot be saved/);
   await assert.rejects(h.use("save_result", { result: h.id("notes.txt") }), /Only result files/);
   await assert.rejects(h.use("save_result", { result: "r1", folder: "Nowhere" }), /no folder called/);
 });

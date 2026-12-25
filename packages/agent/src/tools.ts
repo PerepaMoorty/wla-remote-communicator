@@ -319,7 +319,8 @@ export function buildTools(p: {
           return { target: original.path };
         }
         const newName = name ? basename(name) : file.name;
-        if (extname(newName).toLowerCase() !== extname(file.name).toLowerCase() || isRunnableType(newName)) throw new Refused("The name must keep the file type of the result");
+        if (isRunnableType(newName)) throw new Refused("Programs and scripts cannot be saved on the laptop. They can only be sent to the owner");
+        if (extname(newName).toLowerCase() !== extname(file.name).toLowerCase()) throw new Refused("The name must keep the file type of the result");
         return { target: join(folder ? findFolder(folder) : config.outputFolder, newName) };
       },
       run: async ({ result, replace, folder, name, change }) => {

@@ -1,11 +1,12 @@
 // Applies the real permission scripts to an invented folder tree, then starts programs as the real wla-agent and wla-run
 // accounts to see what they can open. Needs the accounts from .claude/prototypes/runner/setup.ps1.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { createKeys, dataFolders, pathRules } from "@wla/shared";
+import { promisify } from "node:util";
+import { createKeys, dataFolders, listen, pathRules } from "@wla/shared";
 import { testFolder } from "../helpers.ts";
 
 const PROJECT = join(import.meta.dirname, "..", "..");
@@ -219,6 +220,28 @@ describe("permissions for the real accounts", { skip: existsSync(ACCOUNTS) ? fal
     for (const name of readdirSync(keys)) icacls(join(keys, name), "/inheritance:r", "/grant:r", `${process.env.USERNAME}:F`, "wla-agent:R");
     icacls(keys, "/grant", "wla-agent:(OI)(CI)M"); // as wla-control has in the installed system
     assert.deepEqual(as("wla-agent", "stores", keys, folders.agent), [true, "round trip"]);
+  });
+
+  test("programs under other accounts reach control's pipe, but only in their own role", async () => {
+    const pipe = `\\\\.\\pipe\\wla-test-${process.pid}`;
+    const refused: string[] = [];
+    const doubled: number[] = [];
+    const server = await listen({
+      keys: folders.keys, pipe, onRefused: (reason) => refused.push(reason),
+      handlers: (role) => ({ whoami: async () => (doubled.push(await server.get(role)!.call("double", 21)), role) }),
+    });
+    try {
+      const out = join(base, "results", "pipe");
+      for (const [account, role] of [["wla-agent", "agent"], ["wla-run", "runner"]] as const) {
+        writeFileSync(`${out}.request.json`, JSON.stringify(["pipe", folders.keys, pipe, role, "bridge"]));
+        const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", HELPER, "-Action", "run", "-Account", account, "-Out", out, "-Script", join(import.meta.dirname, "permissions-probe.ts")]);
+        assert.deepEqual(JSON.parse(stdout), [role, "EPERM"], "its own key works, and the key of another role cannot be read");
+      }
+      assert.deepEqual(doubled, [42, 42]);
+      assert.deepEqual(refused, []);
+    } finally {
+      await server.close();
+    }
   });
 
   test("a folder taken out of the configuration is no longer readable, and -Remove restores everything", () => {

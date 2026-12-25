@@ -144,12 +144,12 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       if (internet) {
         const answer = await control.approve(requestId, async () => {
           const code = readFileSync(join(job, "main.py"), "utf8");
-          const input = JSON.parse(readFileSync(join(job, "input.json"), "utf8")) as { files?: Record<string, string[]> };
+          const input = JSON.parse(readFileSync(join(job, "input.json"), "utf8")) as { inputs?: unknown; files?: Record<string, string[]> };
           const files = Object.values(input.files ?? {}).flat().map((file) => basename(file));
-          const sites = [...new Set(code.match(/https?:\/\/[^\s"'<>\\)]+/g) ?? [])].slice(0, 8);
+          const sites = [...new Set(`${code}\n${JSON.stringify(input.inputs ?? {})}`.match(/https?:\/\/[^\s"'<>\\)]+/g) ?? [])].slice(0, 8);
           return {
             action: { kind: "internet code", code: sha256(code), input: sha256(JSON.stringify(input)), files: await hashFolder(join(job, "in")).catch(() => "none") },
-            text: `Run new code with internet access\nWhy: ${shorten(reason, 300)}\nAddresses in the code: ${sites.join(", ") || "none written in it"}\nFiles it can read: ${files.join(", ") || "none"}`,
+            text: `Run new code with internet access\nWhy: ${shorten(reason, 300)}\nAddresses it names: ${sites.join(", ") || "none"}\nFiles it can read: ${files.join(", ") || "none"}`,
           };
         });
         if (!answer.approved) return { ...failed("The internet access was not approved"), ...answer };
