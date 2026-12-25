@@ -1,0 +1,7 @@
+# Only for the tests, which make their own documents. Installed with: install.ps1 -Tests
+python-docx==1.2.0 --hash=sha256:3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7
+python-pptx==1.0.2 --hash=sha256:160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba
+reportlab==5.1.3 --hash=sha256:1e2f6879aa1c62c329620f2658204a2bf48dd4203d03d2b221b43aa466deb372
+charset-normalizer==3.5.3 --hash=sha256:b66a0e045cf859d7418f26a554509b65f21ebb6d90a95152460781939e8264f4  # needed by the packages above
+lxml==6.2.1 --hash=sha256:4507e3c6e0586c7d26aae76afe0c397a438f428ec8b9924ed60b2a482b6c24c7  # needed by the packages above
+xlsxwriter==3.3.5 --hash=sha256:655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e  # needed by the packages above

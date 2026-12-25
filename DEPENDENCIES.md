@@ -11,4 +11,16 @@ Every direct package, pinned to an exact version (SR-08).
 | `typescript` | 7.1.2 | Development only | Checks types; Node runs TypeScript without checking it |
 | `@types/node` | 26.6.12 | Development only | Describes Node's built-in functions to the type checker |
 
+Python packages of the agent, with hashes in `packages/agent/python/requirements.txt`:
+
+| Package | Version | Why it is needed |
+| --- | --- | --- |
+| `faster-whisper` | 1.2.1 | Turns voice notes into text on this laptop |
+| `nvidia-cublas-cu12` | 12.9.2.10 | Lets it use the graphics card |
+| `pypdfium2` | 5.15.2 | Reads the text of PDF files |
+| `openpyxl` | 3.1.5 | Reads Excel files |
+| `pillow` | 13.0.0 | Opens pictures |
+| `onnxruntime`, `tokenizers`, `numpy` | 1.32.0, 0.23.3, 2.5.5 | Run the picture search model |
+| `python-docx`, `python-pptx`, `reportlab` | 1.2.0, 1.0.2, 5.1.3 | Tests only: they make the invented documents |
+
 Install scripts are switched off in `.npmrc`, so a package cannot run code while it is being installed.

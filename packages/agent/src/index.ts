@@ -58,6 +58,7 @@ async function quietEnough(): Promise<boolean> {
 
 async function keepIndexed(): Promise<never> {
   for (;;) {
+    let wait = 5 * 60_000;
     try {
       await scan();
       while (!running.size && (await quietEnough())) {
@@ -66,8 +67,9 @@ async function keepIndexed(): Promise<never> {
       }
     } catch (error) {
       console.log(`indexing: ${(error as Error).message}`);
+      wait = 30_000;
     }
-    await new Promise((done) => setTimeout(done, 5 * 60_000));
+    await new Promise((done) => setTimeout(done, wait));
   }
 }
 
