@@ -40,7 +40,7 @@ In an administrator window:
 .\scripts\setup-accounts.ps1
 ```
 
-It creates `wla-bridge`, `wla-control`, `wla-agent`, `wla-run` and `wla-run-net`. They are hidden, are not administrators, and cannot be used to sign in to Windows. `wla-run` has no internet.
+It creates `wla-bridge`, `wla-control`, `wla-agent`, `wla-run` and `wla-run-net`. They are hidden, are not administrators, and cannot be used to sign in to Windows. `wla-run` has no internet, and `wla-run-net` cannot reach devices on your home network.
 
 ## 4. Install
 
@@ -167,7 +167,7 @@ Send yourself on WhatsApp:
 
 Steps 3, 4, 7 and 8 need administrator rights, so nobody has run them. Look closely at these the first time:
 
-1. Creating the accounts, their logon rights and the firewall rule. The account and firewall commands are the ones that worked in the M0 test. The logon rights are new.
+1. Creating the accounts, their logon rights and the firewall rules. The account commands worked in the M0 test. The logon rights are new, and so is the part of the firewall rules that names app containers.
 2. The scheduled tasks: starting with Windows, running while nobody is signed in, starting again after a crash, and `desktop` staying invisible.
 3. `run-as.ps1`, which lifts the sign-in ban for a moment to open its window.
 4. The permission check for all five accounts, on your real folders, run by Windows' own SYSTEM account.

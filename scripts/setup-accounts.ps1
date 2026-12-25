@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 #Requires -PSEdition Desktop
 #Requires -RunAsAdministrator
-# Step 1 of the installation: creates the five Windows accounts, their logon rights and one firewall rule.
+# Step 1 of the installation: creates the five Windows accounts, their logon rights and two firewall rules.
 # uninstall.ps1 reverses everything here.
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\common.psm1" -Force
@@ -13,7 +13,7 @@ foreach ($name in $accountNames) {
     if ($user.Description -eq 'WhatsApp Laptop Agent M0 test') { throw "$name is left over from the M0 test. Run .claude\prototypes\runner\undo.ps1 first, then this script again." }
     throw "Account $name already exists. Run uninstall.ps1 first. Its accounts cannot be reused, because their saved sign-ins would be lost."
 }
-if (Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue) { throw "Firewall rule $firewallRule already exists. Run uninstall.ps1 first." }
+if (Get-NetFirewallRule -Name $firewallRules -ErrorAction SilentlyContinue) { throw "A firewall rule of an earlier installation still exists. Run uninstall.ps1 first." }
 
 # 2. A folder for the passwords that only administrators can open. Ordinary accounts can create folders in ProgramData,
 #    so take ownership in case someone else made this one.
@@ -33,9 +33,12 @@ $accounts = foreach ($name in $accountNames) {
     $user = New-LocalUser -Name $name -Password $password -Description $note -PasswordNeverExpires -UserMayNotChangePassword
     $sid = $user.SID.Value
 
-    # Block all outgoing connections for wla-run, before the account can be used
-    if ($name -eq 'wla-run') {
-        New-NetFirewallRule -Name $firewallRule -DisplayName $firewallRule -Direction Outbound -Action Block -Profile Any -LocalUser "D:(A;;CC;;;$sid)" | Out-Null
+    # Before the accounts can be used: wla-run may not connect to anything, wla-run-net not to devices at home.
+    # AC is every app container. Without it, the rule does not reach programs inside one.
+    $rule = @{ Direction = 'Outbound'; Action = 'Block'; Profile = 'Any'; LocalUser = "D:(A;;CC;;;$sid)(A;;CC;;;AC)" }
+    if ($name -eq 'wla-run') { New-NetFirewallRule @rule -Name $firewallRules[0] -DisplayName $firewallRules[0] | Out-Null }
+    if ($name -eq 'wla-run-net') {
+        New-NetFirewallRule @rule -Name $firewallRules[1] -DisplayName $firewallRules[1] -RemoteAddress '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', 'fc00::/7', 'fe80::/10' | Out-Null
     }
     New-ItemProperty -Path $hiddenAccounts -Name $name -Value 0 -PropertyType DWord -Force | Out-Null
 
@@ -51,5 +54,5 @@ Save-State $defaultData ([Security.Principal.WindowsIdentity]::GetCurrent().User
 
 # 4. Show the result
 Get-LocalUser -Name $accountNames | Format-Table Name, Enabled, Description -AutoSize
-Get-NetFirewallRule -Name $firewallRule | Format-Table DisplayName, Enabled, Direction, Action -AutoSize
+Get-NetFirewallRule -Name $firewallRules | Format-Table DisplayName, Enabled, Direction, Action -AutoSize
 'Accounts are ready. Next: install.ps1'

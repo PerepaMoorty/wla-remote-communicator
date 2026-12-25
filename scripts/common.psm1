@@ -14,7 +14,7 @@ $services = [ordered]@{                  # task name -> account and program
     'runner-net' = 'wla-run-net', 'runner', '--net'
     'desktop'    = 'owner', 'desktop'
 }
-$firewallRule = 'WLA-block-wla-run'
+$firewallRules = 'WLA-block-wla-run', 'WLA-block-home-network'
 $signInDenied = 'SeDenyInteractiveLogonRight', 'SeDenyNetworkLogonRight', 'SeDenyRemoteInteractiveLogonRight'
 $hiddenAccounts = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
 $defaultData = Join-Path $env:ProgramData 'WhatsAppLaptopAgent'
@@ -188,4 +188,4 @@ function Get-FileRule($Config, $State, [string]$OwnerProfile, [string[]]$Closed)
     [pscustomobject]@{ Folders = $folders; Rules = $rules; Missing = $missing }
 }
 
-Export-ModuleMember -Function * -Variable note, program, node, python, tasks, services, firewallRule, signInDenied, hiddenAccounts, defaultData, accountNames, grants, writing, everything
+Export-ModuleMember -Function * -Variable note, program, node, python, tasks, services, firewallRules, signInDenied, hiddenAccounts, defaultData, accountNames, grants, writing, everything

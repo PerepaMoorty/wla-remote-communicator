@@ -32,8 +32,10 @@ foreach ($name in $accountNames) {
     "Removed account $name"
 }
 
-# 4. The firewall rule after the accounts, so wla-run is never without it
-if (Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name $firewallRule; "Removed firewall rule $firewallRule" }
+# 4. The firewall rules after the accounts, so wla-run is never without it
+foreach ($rule in $firewallRules) {
+    if (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name $rule; "Removed firewall rule $rule" }
+}
 
 # 5. Programs
 if (Test-Path $program) {
