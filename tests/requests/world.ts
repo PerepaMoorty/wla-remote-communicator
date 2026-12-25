@@ -39,7 +39,8 @@ export async function startWorld(t: Pick<TestContext, "after">, options: { gmail
     outputFolder: join(documents, "Agent Output"),
     securedPaths: [join(documents, "Bank")],
     gmailAccounts: (options.gmail ?? ["work", "personal"]).map((alias) => ({ alias, address: `owner@${alias}.example` })),
-    allowedApps: [{ name: "Character Map", path: "C:\\Windows\\System32\\charmap.exe" }],
+    // Brave and WhatsApp stand for the owner's two browser entries; here they start a harmless program
+    allowedApps: ["Character Map", "Brave", "WhatsApp"].map((name) => ({ name, path: "C:\\Windows\\System32\\charmap.exe" })),
   });
   mkdirSync(dirname(folders.config), { recursive: true });
   writeFileSync(folders.config, JSON.stringify(config));
