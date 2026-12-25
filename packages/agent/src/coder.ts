@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { manifestSchema, removeSecrets, ShownError, type Config, type JobResult, type ToolManifest } from "@wla/shared";
 import { z } from "zod";
@@ -139,6 +139,7 @@ export class Coder {
     const test = join(folder, "test");
     mkdirSync(test);
     for (const name of ["main.py", "tool.json", "requirements.txt"]) if (existsSync(join(job, name))) copyFileSync(join(job, name), join(folder, name));
+    if (existsSync(join(job, "packages"))) cpSync(join(job, "packages"), join(folder, "packages"), { recursive: true }); // approved with the tool
     // Tools with internet access would need my approval again just for a test
     if (manifest.internet) return { folder, tokens: 0 };
     let passed = false;
@@ -184,6 +185,7 @@ export class Coder {
           const listed = Object.fromEntries(Object.entries(files as InputFiles).map(([input, list]) => [input, list.map((name) => `in/${basename(name)}`)]));
           writeFileSync(join(run, "input.json"), JSON.stringify({ inputs, files: listed }));
           copyFileSync(join(folder, "main.py"), join(run, "main.py"));
+          if (existsSync(join(folder, "packages"))) cpSync(join(folder, "packages"), join(run, "packages"), { recursive: true });
           const result = await this.#control.runCode({ requestId, folder: run });
           if (!result.ok) return `The tool failed on the test files: ${result.problem}`;
           const missing = (expect_outputs as string[]).find((name) => !result.outputs.some((output) => output.name === name));

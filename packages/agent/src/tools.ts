@@ -79,8 +79,11 @@ export function buildTools(p: {
     // The copy is checked, because the original could change in between
     const text = await worker.extractText(copy).catch(() => undefined);
     if (text && removeSecrets(text.text).found) throw new Refused(`${file.name} was not sent, because it contains a password or key`);
-    const warning = text === undefined ? " (I could not look inside this file for passwords)" : "";
-    await control.sendFile({ requestId, outboxFile: copy, sha256: await hashFile(copy), name: file.name, caption: `${caption ?? file.name}${warning}` });
+    if (text === undefined) {
+      const { answer } = await control.ask({ requestId, question: `I could not look inside ${file.name} for passwords, because it is damaged, protected or too complex. Send it anyway? Type yes or no.` });
+      if (!/^\s*yes\b/i.test(answer)) return `${file.name} (not sent, the owner said: ${answer})`;
+    }
+    await control.sendFile({ requestId, outboxFile: copy, sha256: await hashFile(copy), name: file.name, caption: caption ?? file.name });
     note(`Sent ${file.name} (${file.original ? `file ${id}` : id})`);
     return file.name;
   }
