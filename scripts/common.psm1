@@ -140,8 +140,8 @@ function Get-OpenFolder {
     $system = "$env:SystemDrive\"
     # The recycle bin is kept separate for each account by Windows itself
     $own = $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, "${system}Users", "$system`$Recycle.Bin"
-    $folders = @(Get-ChildItem $system -Directory -Force | Where-Object { $own -notcontains $_.FullName -and -not ($_.Attributes -band 'ReparsePoint') } | ForEach-Object FullName)
-    $folders += [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -eq 'NTFS' -and $_.Name -ne $system } | ForEach-Object Name
+    $folders = @(Get-ChildItem $system -Directory -Force | Where-Object { $own -notcontains $_.FullName -and -not ($_.Attributes -band 'ReparsePoint') } | ForEach-Object { $_.FullName })
+    $folders += [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -eq 'NTFS' -and $_.Name -ne $system } | ForEach-Object { $_.Name }
     foreach ($folder in $folders) {
         try { $rules = (New-Object IO.DirectoryInfo $folder).GetAccessControl('Access').GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) }
         catch [UnauthorizedAccessException] { continue }     # an administrator cannot open it, so ordinary accounts cannot either

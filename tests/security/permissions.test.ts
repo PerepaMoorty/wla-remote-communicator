@@ -25,6 +25,15 @@ test("every script can be read by Windows PowerShell", () => {
   assert.equal(run.stdout.trim(), "9 files");
 });
 
+test("a preview names the same open folders as the real run", () => {
+  const list = (preview: string) => {
+    const run = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `$WhatIfPreference = ${preview}; Import-Module '${join(SCRIPTS, "common.psm1")}'; (Get-OpenFolder) -join '|'`], { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim();
+  };
+  assert.equal(list("$true"), list("$false"));
+});
+
 test("the scripts and the path checks secure the same names", () => {
   const list = (file: string, start: string, end: string) => {
     const text = readFileSync(file, "utf8").split(start)[1]!.split(end)[0]!;
