@@ -191,11 +191,12 @@ export class Control {
   #cleanUp(now: number): void {
     const unused = this.tools.unused();
     if (unused.length) this.messages.add(null, `Not used for six months: ${unused.join(", ")}. "disable tool <name>" turns one off. I will not mention these again.`);
-    if (!existsSync(this.folders.jobs)) return;
-    for (const entry of readdirSync(this.folders.jobs)) {
-      const folder = join(this.folders.jobs, entry);
+    const unsent = JSON.stringify(this.db.prepare("SELECT message FROM outgoing WHERE sent_at IS NULL").all());
+    const old = [this.folders.jobs, this.folders.outbox].filter((folder) => existsSync(folder)).flatMap((parent) => readdirSync(parent).map((entry) => ({ parent, entry })));
+    for (const { parent, entry } of old) {
+      const folder = join(parent, entry);
       try {
-        if (!this.#tasks.has(entry) && now - statSync(folder).mtimeMs > 24 * HOUR) rmSync(folder, { recursive: true, force: true });
+        if (!this.#tasks.has(entry) && !unsent.includes(entry) && now - statSync(folder).mtimeMs > 24 * HOUR) rmSync(folder, { recursive: true, force: true });
       } catch {
         // in use; the next clean-up tries again
       }

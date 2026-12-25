@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { hashFile } from "@wla/shared";
@@ -12,7 +12,8 @@ async function replacing(t: Parameters<typeof ready>[0]) {
   const original = join(h.documents, "plan.txt");
   writeFileSync(original, "old");
   const replica = h.jobFile(id, "out/plan.txt", "new");
-  const outboxFile = join(h.folders.outbox, "plan.txt");
+  const outboxFile = join(h.folders.outbox, "copy", "plan.txt");
+  mkdirSync(join(outboxFile, ".."));
   writeFileSync(outboxFile, "new");
   h.api.sendFile({ requestId: id, outboxFile, sha256: await hashFile(replica), name: "plan.txt" });
   const result = h.api.replaceFile({ requestId: id, original, originalSha256: await hashFile(original), replica, summary: "new text" });
@@ -33,6 +34,12 @@ test("a replacement needs a yes in reply to its own message, and passes on exact
   h.running.forEach(({ request, finish }) => request.text === "yes" && finish()); // the stray "yes" ran as a request of its own
   assert.equal((await result).approved, true);
   assert.equal(replaced()[0]!.params.replicaSha256, await hashFile(replica));
+});
+
+test("a sent copy is deleted from the outbox", async (t) => {
+  const { h } = await replacing(t);
+  assert.equal(h.sent[0]!.file!.name, "plan.txt");
+  assert.deepEqual(readdirSync(h.folders.outbox), []);
 });
 
 test("no, or any other text, does not approve; the text comes back as a correction", async (t) => {

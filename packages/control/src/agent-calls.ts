@@ -1,4 +1,4 @@
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import {
   hashFile, hashFolder, isInside, realPath, sha256, ShownError,
   type AgentCalls, type Draft, type EmailSample, type Handlers, type JobResult, type Outgoing,
@@ -72,6 +72,8 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
     ask: async ({ requestId, question, options }) => ({ answer: await control.ask(requestId, question, options) }),
     sendFile({ requestId, outboxFile, sha256: hash, name, caption }) {
       const path = inside(outboxFile, control.folders.outbox, "outbox");
+      // Each file has a folder of its own there, which is deleted after sending
+      if (dirname(dirname(path)) !== realPath(control.folders.outbox)) throw new Error("Refused: not in a folder of its own");
       const send = (as: "document" | "photo", text: string) =>
         control.messages.add(requestId, text, { file: { path, sha256: hash, name: basename(name), as } satisfies Outgoing["file"] });
       send("document", caption ?? name);

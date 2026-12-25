@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { AGENT_ID_PREFIX, removeSecrets, REPLY_PREFIX, type Outgoing } from "@wla/shared";
 
@@ -42,6 +44,17 @@ export class Messages {
     return row ? { requestId: row.request_id } : null;
   }
 
+  /** Deletes a sent file's folder in the outbox, unless the same file is still to be sent, such as its preview. */
+  #removeCopy(path: string): void {
+    const waiting = this.#db.prepare("SELECT message FROM outgoing WHERE sent_at IS NULL").all() as { message: string }[];
+    if (waiting.some(({ message }) => (JSON.parse(message) as Outgoing).file?.path === path)) return;
+    try {
+      rmSync(dirname(path), { recursive: true, force: true });
+    } catch {
+      // still open in the virus scanner; the hourly clean-up removes it
+    }
+  }
+
   fileWasSent(requestId: string, sha256: string): boolean {
     const rows = this.#db.prepare("SELECT message FROM outgoing WHERE request_id = ?").all(requestId) as { message: string }[];
     return rows.some(({ message }) => (JSON.parse(message) as Outgoing).file?.sha256 === sha256);
@@ -73,6 +86,7 @@ export class Messages {
           continue;
         }
         this.#db.prepare("UPDATE outgoing SET sent_at = ? WHERE seq = ?").run(this.#now().toISOString(), row.seq);
+        if (message.file) this.#removeCopy(message.file.path);
       }
     } finally {
       this.#sending = false;
