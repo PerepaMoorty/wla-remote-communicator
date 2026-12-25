@@ -48,6 +48,9 @@ function Update-Tree($Rules, [string[]]$Folders) {
     $script:problems += $Rules.Problems
 }
 
+# A folder on a drive that is not connected keeps its entries, so it must stay on the list
+$away = @($before | Where-Object { $now.Folders -notcontains $_ -and -not (Test-Path -LiteralPath $_) })
+foreach ($path in $away) { Write-Warning "Not connected or deleted, so its entries for the wla-* accounts could not be removed: $path" }
 $old = @($before | Where-Object { $now.Folders -notcontains $_ -and (Test-Path -LiteralPath $_) })
 if ($old) {
     $clean = New-Object Wla.Rules @($state.accounts.sid), @(), @(), @()       # rules without any entries
@@ -58,7 +61,9 @@ if ($now.Folders) { Update-Tree $now.Rules $now.Folders }
 
 if ($problems) {
     $problems | ForEach-Object { Write-Warning $_ }
-    throw "$($problems.Count) items could not be read or changed. Nothing is assumed about them; see the warnings above."
+    # When removing, go on: entries of deleted accounts are harmless, a half-finished uninstall is not
+    if (-not $Remove) { throw "$($problems.Count) items could not be read or changed. Nothing is assumed about them; see the warnings above." }
+    Write-Warning "$($problems.Count) items may still have entries for the wla-* accounts."
 }
-if (-not $WhatIfPreference) { @($now.Folders) | Set-Content $record -Encoding utf8 }
+if (-not $WhatIfPreference) { @($now.Folders + $away) | Set-Content $record -Encoding utf8 }
 "Items changed: $changed"
