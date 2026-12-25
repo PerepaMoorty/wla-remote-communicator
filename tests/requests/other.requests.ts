@@ -50,6 +50,6 @@ runCases([
   photo = join(documents, "Photos", "IMG_2042.jpg");
   mkdirSync(join(documents, "Films"));
   writeFileSync(join(documents, "Films", "holiday film.mp4"), "");
-  truncateSync(join(documents, "Films", "holiday film.mp4"), 2.2 * 1024 ** 3); // empty space, so it takes no time to make
+  truncateSync(join(documents, "Films", "holiday film.mp4"), 2_300_000_000); // empty space, so it takes no time to make
   makeFixtures("make_documents.py", [["Maple", "30 June 2027"], ["Cedar", "15 March 2029"]].map(([name, end]) => ({ path: join(documents, "Clients", `${name}_contract.docx`), text: `Service agreement with ${name}\nStart date: 1 February 2026\nEnd date: ${end}` })));
 } });
