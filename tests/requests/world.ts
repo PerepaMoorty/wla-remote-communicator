@@ -20,7 +20,7 @@ export type Answer = (message: Outgoing) => string | null; // null: leave it una
  * The whole system with the real control, agent, runner and desktop processes, real Claude and real files.
  * Only WhatsApp and Gmail are stand-ins. All names and facts are invented.
  */
-export async function startWorld(t: Pick<TestContext, "after">, options: { gmail?: string[]; verbose?: boolean } = {}) {
+export async function startWorld(t: Pick<TestContext, "after">, options: { gmail?: string[]; verbose?: boolean; more?: (documents: string) => void } = {}) {
   const steps: (() => unknown)[] = [];
   t.after(async () => { for (const step of steps.reverse()) await step(); });
   const later = { after: (step: () => unknown) => void steps.push(step) } as Pick<TestContext, "after">;
@@ -33,6 +33,7 @@ export async function startWorld(t: Pick<TestContext, "after">, options: { gmail
   process.env.WLA_PIPE = `wla-test-${process.pid}-${Math.random().toString(36).slice(2)}`;
 
   makeFiles(documents, downloads);
+  options.more?.(documents);
   const config = configSchema.parse({
     allowedRoots: [documents, downloads],
     outputFolder: join(documents, "Agent Output"),

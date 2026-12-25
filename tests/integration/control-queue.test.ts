@@ -24,7 +24,7 @@ test("the same WhatsApp message delivered twice runs once", async (t) => {
   assert.equal(h.calls.filter((call) => call.method === "run").length, 1);
 });
 
-test("the same text twice within two minutes runs once, later it runs again (AT-05)", async (t) => {
+test("the same text twice within two minutes runs once, later it runs again (design section 7)", async (t) => {
   const h = await ready(t);
   const first = await h.say("find the contract");
   const second = await h.say("Find the contract");
@@ -73,7 +73,7 @@ test("a stop command inside the backlog cancels everything before it runs", asyn
   assert.equal(h.running.size, 0);
 });
 
-test("stop ends the running task, the queue and later requests, and survives a restart (AT-13)", async (t) => {
+test("stop ends the running task, the queue and later requests, and survives a restart (AT-15)", async (t) => {
   const h = await ready(t);
   const running = await h.say("long task");
   const queued = await h.say("another");
@@ -125,7 +125,7 @@ test("a question without a reply is cancelled after 24 hours, with a notice", as
   assert.match(h.last(), /no reply in 24 hours/);
 });
 
-test("long tasks report progress and pause after 15 minutes until I say yes (AT-24)", async (t) => {
+test("long tasks report progress and pause after 15 minutes until I say yes (AT-33)", async (t) => {
   const h = await ready(t);
   const id = await h.say("long work");
   await h.api.intent({ requestId: id, tool: "run_code", target: "x" });
@@ -152,7 +152,7 @@ test("long tasks report progress and pause after 15 minutes until I say yes (AT-
   assert.match(h.last(), /Stopped\.\nChanged: nothing/);
 });
 
-test("after a crash, a request that changed nothing runs again, one that did is reported as uncertain", async (t) => {
+test("after a crash, a request that changed nothing runs again, one that did is reported as uncertain (AT-18)", async (t) => {
   const h = await ready(t);
   const reading = await h.say("read something");
   h.close();
@@ -212,7 +212,7 @@ test("a follow-up carries the earlier task's record and its private-data flag", 
   assert.equal(request.privateRead, true);
 });
 
-test("an unmarked message that replies to nothing of ours is ignored", async (t) => {
+test("an unmarked message that replies to nothing of ours is ignored (AT-19)", async (t) => {
   const h = await ready(t);
   const id = await h.say("hello", { marked: false });
   const other = await h.say("hello", { replyTo: "SOMETHING-ELSE" });

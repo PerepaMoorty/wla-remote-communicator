@@ -42,7 +42,7 @@ test("a sent copy is deleted from the outbox", async (t) => {
   assert.deepEqual(readdirSync(h.folders.outbox), []);
 });
 
-test("no, or any other text, does not approve; the text comes back as a correction", async (t) => {
+test("no, or any other text, does not approve; the text comes back as a correction (AT-27)", async (t) => {
   for (const [reply, comment] of [["no", null], ["yes but change the title", "yes but change the title"], ["ok", "ok"]] as const) {
     const { h, result, question, replaced } = await replacing(t);
     await h.say(reply, { replyTo: question.id });
@@ -51,7 +51,7 @@ test("no, or any other text, does not approve; the text comes back as a correcti
   }
 });
 
-test("an approval works once: a second yes, or an old message ID, does nothing (AT-29, ST-08)", async (t) => {
+test("an approval works once: a second yes, or an old message ID, does nothing (ST-08)", async (t) => {
   const { h, result, question, replaced } = await replacing(t);
   await h.say("yes", { replyTo: question.id });
   await result;
@@ -78,7 +78,7 @@ test("a yes that arrives after the deadline does not count, even before the clea
   assert.equal(replaced().length, 0);
 });
 
-test("if the action changes after I was asked, my yes does not count", async (t) => {
+test("if the action changes after I was asked, my yes does not count (ST-09)", async (t) => {
   const { h, replica, result, question, replaced } = await replacing(t);
   writeFileSync(replica, "something else");
   await h.say("yes", { replyTo: question.id });
@@ -145,7 +145,7 @@ test("the web is free until private data was read, then each use needs approval 
   assert.equal((await asked).approved, false);
 });
 
-test("code with internet access is shown with its addresses and files, and needs approval (AT-22)", async (t) => {
+test("code with internet access is shown with its addresses and files, and needs approval (FR-24, SR-13)", async (t) => {
   const h = await ready(t);
   const id = await h.say("get rates");
   h.jobFile(id, "job/main.py", 'get("https://rates.example.com/today")');
@@ -161,7 +161,7 @@ test("code with internet access is shown with its addresses and files, and needs
   assert.deepEqual(h.calls.filter((call) => call.method === "run" && call.to === "runner").map((call) => call.params.internet), [false, true]);
 });
 
-test("a package needs approval with its exact name and version (AT-26)", async (t) => {
+test("a package needs approval with its exact name and version (ST-11)", async (t) => {
   const h = await ready(t);
   const id = await h.say("do it");
   const folder = join(h.jobFile(id, "job/main.py", ""), "..");
@@ -180,7 +180,7 @@ function writeTool(h: Awaited<ReturnType<typeof ready>>, id: string, code: strin
   return join(h.folders.jobs, id, "tool");
 }
 
-test("tools: approve, find, run, new version, old version kept (AT-19 to AT-21)", async (t) => {
+test("tools: approve, find, run, new version, old version kept (FR-23 to FR-27)", async (t) => {
   const h = await ready(t);
   const id = await h.say("convert");
   let saving = h.api.saveTool({ requestId: id, folder: writeTool(h, id, "v1") });
@@ -220,7 +220,7 @@ test("changing the candidate after the question does not change what is saved", 
   assert.equal(readFileSync(join(h.control.tools.folder("word-to-pdf", 1), "main.py"), "utf8"), "good");
 });
 
-test("a tool whose files changed after approval is refused and logged (ST-12)", async (t) => {
+test("a tool whose files changed after approval is refused and logged (ST-07)", async (t) => {
   const h = await ready(t);
   const id = await h.say("convert");
   const saving = h.api.saveTool({ requestId: id, folder: writeTool(h, id, "good") });
@@ -253,7 +253,7 @@ test("a failed run marks the tool broken but usable, and a good run clears it", 
   assert.deepEqual([tool.version, tool.status, tool.runs, tool.failures], [1, "active", 2, 1]);
 });
 
-test("a changed, deleted or missing log row is noticed (ST-09)", async (t) => {
+test("a changed, deleted or missing log row is noticed (ST-14)", async (t) => {
   for (const damage of [
     "UPDATE audit_log SET detail = '{}' WHERE seq = 2",
     "DELETE FROM audit_log WHERE seq = 2",

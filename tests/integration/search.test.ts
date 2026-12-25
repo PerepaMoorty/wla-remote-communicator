@@ -112,7 +112,7 @@ before(async () => {
   assert.deepEqual(await index.indexContents(), { done: 333, left: 0 });
 });
 
-test("finds the right file for at least 27 of 30 requests (QR-02)", async (t) => {
+test("finds the right file for at least 27 of 30 requests (QR-01, AT-21)", async (t) => {
   let right = 0;
   let first = 0;
   let slowest = 0;

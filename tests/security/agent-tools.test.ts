@@ -47,7 +47,7 @@ async function setUp(t: TestContext) {
   return { documents, folders, index, calls, answers, files, tools, guard, use, id, methods: () => calls.map(({ method }) => method) };
 }
 
-test("every step is logged before it runs, and not run if the log entry was not saved (SR-04, AR-03)", async (t) => {
+test("every step is logged before it runs, and not run if the log entry was not saved (AT-17, SR-04, AR-03)", async (t) => {
   const h = await setUp(t);
   assert.match(await h.use("read_file_text", { file: h.id("notes.txt"), part: 1 }), /plain notes/);
   assert.deepEqual(h.methods(), ["intent", "privateRead"]);
@@ -90,7 +90,7 @@ test("a file with a password in it is not sent (ST-05)", async (t) => {
   assert.ok(outboxFile.startsWith(h.folders.outbox) && existsSync(outboxFile));
 });
 
-test("programs are not opened, and results cannot be saved as programs", async (t) => {
+test("programs are not opened, and results cannot be saved as programs (AT-14)", async (t) => {
   const h = await setUp(t);
   await assert.rejects(h.use("open_item", { file: h.id("run.bat") }), /cannot be opened/);
   h.files.addResults([{ name: "a.txt", path: join(h.documents, "notes.txt"), size: 1 }]);

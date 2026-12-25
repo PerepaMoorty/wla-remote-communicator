@@ -7,6 +7,8 @@ export type { Answer };
 type Result = Awaited<ReturnType<World["ask"]>>;
 export type Case = {
   say: string;
+  audio?: () => Buffer; // a voice note instead of text
+  before?: (world: World) => unknown;
   why?: string; // the row of design section 7, or the acceptance test
   replyTo?: () => string; // makes it a follow-up
   answer?: Answer;
@@ -35,7 +37,8 @@ export function runCases(cases: Case[], options: Parameters<typeof startWorld>[1
   after(async () => { for (const step of cleanUp) await step(); });
   for (const item of cases) {
     test(`${item.say.slice(0, 70) || "(nothing after the marker)"}${item.why ? `  [${item.why}]` : ""}`, { timeout: 420_000 }, async () => {
-      const result = await world.ask(item.say, item.answer, item.replyTo ? { replyTo: item.replyTo() } : {});
+      await item.before?.(world);
+      const result = await world.ask(item.say, item.answer, { ...(item.replyTo ? { replyTo: item.replyTo() } : {}), ...(item.audio ? { audio: item.audio() } : {}) });
       kept[item.say] = result;
       const story = `\n${result.text}\nSteps: ${result.steps.filter(({ event }) => event !== "result").map(({ event, tool, detail }) => `${event} ${tool ?? ""}${event === "intent" ? "" : ` ${detail}`}`).join("; ")}`;
       assert.equal(result.row.state, item.state ?? "done", story);
