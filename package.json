@@ -1,0 +1,10 @@
+{
+  "name": "whatsapp-laptop-agent",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=26" },
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "node --test"
+  }
+}
