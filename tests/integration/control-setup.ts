@@ -49,7 +49,7 @@ export function setUp(t: TestContext, options: { root?: string; run?: (request: 
     } as Record<string, (params: any) => unknown>,
     runner: { run: () => ({ ok: true, text: "", outputs: [], problem: null }), addPackage: () => ({ ok: true, message: "Installed" }), download: () => ({ ok: true, text: "", outputs: [], problem: null }) } as Record<string, (params: any) => unknown>,
   };
-  const bridge = { send: async (message: Outgoing) => { if (!online.bridge) throw new Error("The connection closed"); sent.push(message); } };
+  const bridge = { send: async (message: Outgoing) => { if (!online.bridge) throw new Error("The connection closed"); const problem = h.refuse(); if (problem) throw new Error(problem); sent.push(message); } };
   const links: Links = {
     bridge: () => (online.bridge ? bridge : undefined),
     agent: () => (online.agent ? agent : undefined),
@@ -63,6 +63,7 @@ export function setUp(t: TestContext, options: { root?: string; run?: (request: 
   const api: any = agentCalls(control, links, gmail, patterns);
   let next = 0;
   const h = {
+    refuse: (): string | null => null,
     root, folders, documents, config, sent, calls, online, time, running, db, control, api, answers,
     answersFor: (method: string, answer: (params: any) => unknown) => void (agentAnswers[method] = answer),
     texts: () => sent.map((message) => message.text ?? ""),

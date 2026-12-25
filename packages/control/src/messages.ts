@@ -61,8 +61,13 @@ export class Messages {
           await sending;
         } catch (error) {
           const reason = (error as Error).message;
-          // A lost connection is tried again later. A file the bridge refuses would block every later message, so say so instead.
-          if (!message.file || /connect|closed/i.test(reason)) return;
+          // A lost connection is tried again later. Anything else would fail every time and block every later message.
+          if (/connect|closed/i.test(reason)) return;
+          if (!message.file) {
+            console.log(`A message was given up: ${reason}`);
+            this.#db.prepare("UPDATE outgoing SET sent_at = 'given up' WHERE seq = ?").run(row.seq);
+            continue;
+          }
           this.#db.prepare("UPDATE outgoing SET message = ? WHERE seq = ?")
             .run(JSON.stringify({ id: message.id, text: `${REPLY_PREFIX} ${message.file.name} could not be sent: ${reason}` } satisfies Outgoing), row.seq);
           continue;

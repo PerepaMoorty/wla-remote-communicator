@@ -292,3 +292,20 @@ test("secrets never reach WhatsApp or the log", async (t) => {
   assert.ok(!h.last().includes(secret));
   assert.ok(!JSON.stringify(h.db.prepare("SELECT * FROM audit_log").all()).includes(secret));
 });
+
+test("a message WhatsApp refuses does not block the ones after it; a lost connection keeps the order", async (t) => {
+  const h = await ready(t);
+  let problem: string | null = "WhatsApp refused the message (code 479)";
+  h.refuse = () => problem;
+  h.control.messages.add(null, "bad");
+  await settle();
+  problem = "The connection was lost before WhatsApp confirmed the message";
+  h.control.messages.add(null, "one");
+  h.control.messages.add(null, "two");
+  await settle();
+  assert.equal(h.sent.length, 0);
+  problem = null;
+  h.control.tick();
+  await settle();
+  assert.deepEqual(h.texts(), ["[Agent] one", "[Agent] two"]);
+});
