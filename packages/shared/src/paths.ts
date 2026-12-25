@@ -84,7 +84,8 @@ export function pathRules(config: Pick<Config, "allowedRoots" | "outputFolder" |
 const BLOCKED_TYPES = new Set((
   "exe com scr pif bat cmd ps1 psm1 psd1 ps1xml vbs vbe js jse mjs cjs ws wsf wsh msi msp mst msix appx appxbundle msixbundle " +
   "lnk url scf inf reg hta cpl msc jar py pyw pyz sh bash rb pl php dll ocx sys drv chm hlp gadget application appref-ms " +
-  "settingcontent-ms library-ms search-ms iso img vhd vhdx docm dotm xlsm xltm xlam pptm potm ppam ppsm sldm xll one"
+  "settingcontent-ms library-ms search-ms iso img vhd vhdx docm dotm xlsm xltm xlam pptm potm ppam ppsm sldm xll one " +
+  "wsb diagcab rdp accdb accde accda mdb mde iqy oqy slk"
 ).split(" "));
 
 /** True for scripts, programs and other files that can run code when opened. */
