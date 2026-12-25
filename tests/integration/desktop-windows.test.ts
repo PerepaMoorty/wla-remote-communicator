@@ -107,12 +107,12 @@ test("opens a file in its usual application", async (t) => {
   assert.equal((await desktop.close({ app: "msinfo32" })).closed, true);
 });
 
-test("refuses scripts, programs, unlisted applications and secured files", async (t) => {
+test("refuses scripts, programs, web pages, unlisted applications and secured files (AT-14)", async (t) => {
   const folder = testFolder(t);
   mkdirSync(join(folder, "private"));
   symlinkSync(join(folder, "private"), join(folder, "shortcut"), "junction");
   const proof = join(folder, "it-ran.txt");
-  for (const name of ["a.bat", "a.cmd", "a.bat.", "b.theme", "no-extension", join("private", "bank.txt")]) writeFileSync(join(folder, name), `echo x> "${proof}"`);
+  for (const name of ["a.bat", "a.cmd", "a.bat.", "b.theme", "no-extension", "page.html", "drawing.SVG", join("private", "bank.txt")]) writeFileSync(join(folder, name), `echo x> "${proof}"`);
   const listed = [{ name: "Power BI", path: join(folder, "a.exe") }, { name: "Power Editor", path: join(folder, "b.exe") }];
   const desktop = windowsHandlers(settings(folder, listed, [join(folder, "private")]));
   const refused = async (request: { app?: string; path?: string }, reason: RegExp) => {
@@ -122,6 +122,7 @@ test("refuses scripts, programs, unlisted applications and secured files", async
     assert.doesNotMatch(message, /bank|private/);
   };
   for (const name of ["a.bat", "a.cmd", "a.bat.", "b.theme", "no-extension"]) await refused({ path: join(folder, name) }, /can run code/);
+  for (const name of ["page.html", "drawing.SVG"]) await refused({ path: join(folder, name) }, /can send out what it contains/);
   for (const name of ["private", "shortcut"]) await refused({ path: join(folder, name, "bank.txt") }, /secured/);
   await refused({ path: join(WINDOWS, "win.ini") }, /secured/);
   await refused({ path: "https://example.com/a.pdf" }, /unsupported path/);

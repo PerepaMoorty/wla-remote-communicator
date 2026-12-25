@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { basename, join, parse } from "node:path";
-import { isRunnableType, pathRules, type Config, type DesktopHandlers } from "@wla/shared";
+import { isRunnableType, isWebPageType, pathRules, type Config, type DesktopHandlers } from "@wla/shared";
 
 /** The desktop commands as they are written here: all of them take time. */
 export type AsyncDesktop = {
@@ -86,6 +86,9 @@ export function windowsHandlers(config: Config): Pick<AsyncDesktop, "status" | "
       const name = basename(checked.path);
       if (isRunnableType(path) || isRunnableType(name)) {
         return { opened: false, message: `I do not open ${name}, because this type of file can run code.` };
+      }
+      if (isWebPageType(path) || isWebPageType(name)) {
+        return { opened: false, message: `I do not open ${name}, because a web page can send out what it contains. Open it yourself if you trust it.` };
       }
       return launch(checked.path, name, true);
     },

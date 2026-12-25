@@ -85,8 +85,13 @@ const BLOCKED_TYPES = new Set((
   "exe com scr pif bat cmd ps1 psm1 psd1 ps1xml vbs vbe js jse mjs cjs ws wsf wsh msi msp mst msix appx appxbundle msixbundle " +
   "lnk url scf inf reg hta cpl msc jar py pyw pyz sh bash rb pl php dll ocx sys drv chm hlp gadget application appref-ms " +
   "settingcontent-ms library-ms search-ms iso img vhd vhdx docm dotm xlsm xltm xlam pptm potm ppam ppsm sldm xll one " +
-  "wsb diagcab rdp accdb accde accda mdb mde iqy oqy slk"
+  "wsb diagcab rdp accdb accde accda mdb mde iqy oqy slk xlsb xla jnlp appinstaller"
 ).split(" "));
+
+const WEB_TYPES = new Set("html htm xhtml xht shtml mht mhtml svg svgz xml".split(" "));
+
+/** True for files that a browser opens. They can contact websites by themselves, and so send out text they contain. */
+export const isWebPageType = (name: string) => WEB_TYPES.has(name.replace(/[. ]+$/, "").split(".").pop()!.toLowerCase());
 
 /** True for scripts, programs and other files that can run code when opened. */
 export const isRunnableType = (name: string) =>
