@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\common.psm1" -Force
 
 $found = @(Get-ScheduledTask -TaskPath $tasks -ErrorAction SilentlyContinue)
-if ($found.Count -ne $services.Count + 1) { throw 'The tasks are not installed. Run install.ps1 first.' }
+if ($found.Count -le $services.Count) { throw 'The tasks are not installed. Run install.ps1 first.' }
 $config = Read-Config $defaultData               # stops here if the configuration is wrong
 foreach ($path in @($config.allowedRoots) + @($config.securedPaths)) { if (-not (Test-Path -LiteralPath $path)) { Write-Warning "In the configuration, but not found: $path" } }
 
@@ -24,6 +24,7 @@ if ($check.ok -ne $true) { throw "$($check.opened) items can be opened that shou
 if ($check.locked) { "Note: $($check.locked) folders were locked by another program, so their contents were not checked. The folders themselves are closed." }
 
 Invoke-Node "packages\control\src\allow-requests.ts"        # ends an earlier "&ai stop"
+Set-Content "$defaultData\control\announce-start" 'start'       # control tells me on WhatsApp once everything is ready
 $found | Enable-ScheduledTask | Out-Null
 foreach ($name in $services.Keys) { Start-ScheduledTask -TaskPath $tasks -TaskName $name }
 Start-Sleep -Seconds 10

@@ -32,7 +32,7 @@ export async function startControl(options: { folders: Folders; config: Config; 
     desktop: () => calls(server?.get("desktop")),
   };
 
-  const control = new Control({ db, config, folders, links, problem: () => permissionProblem(folders) });
+  const control = new Control({ db, config, folders, links, problem: (since) => permissionProblem(folders, since) });
   await control.tools.addStarterTools(join(import.meta.dirname, "..", "..", "..", "starter-tools"));
   control.recover();
 

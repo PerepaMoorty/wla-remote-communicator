@@ -145,8 +145,8 @@ Send yourself on WhatsApp:
 
 | You want to | Do this, in an administrator window |
 | --- | --- |
-| Stop everything, also after a restart | `.\scripts\stop.ps1` |
-| Start again, also after `&ai stop` | `.\scripts\start.ps1` |
+| Stop everything, also after a restart | `agent stop`, or the desktop shortcut `Laptop Agent` |
+| Start again, also after `&ai stop` | `agent start`, or the same shortcut |
 | Change the configuration | Edit it as in step 5, then `stop.ps1` and `start.ps1` |
 | Install a new version of the code | `npm ci`, then `install.ps1` and `start.ps1` |
 | See why a part does not run | `stop.ps1`, then `run-as.ps1 wla-control packages/control/src/index.ts`. The other parts work the same way |

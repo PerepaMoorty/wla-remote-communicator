@@ -55,6 +55,10 @@ export class Messages {
     }
   }
 
+  wasSent(id: string): boolean {
+    return !!this.#db.prepare("SELECT 1 FROM outgoing WHERE id = ? AND sent_at IS NOT NULL").get(id);
+  }
+
   fileWasSent(requestId: string, sha256: string): boolean {
     const rows = this.#db.prepare("SELECT message FROM outgoing WHERE request_id = ?").all(requestId) as { message: string }[];
     return rows.some(({ message }) => (JSON.parse(message) as Outgoing).file?.sha256 === sha256);

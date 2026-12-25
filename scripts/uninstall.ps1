@@ -38,6 +38,7 @@ foreach ($rule in $firewallRules) {
 }
 
 # 5. Programs
+foreach ($file in $command, $shortcut) { if (Test-Path $file) { Remove-Item $file } }
 if (Test-Path $program) {
     if (Test-Path "$program\node_modules\@wla") { Get-ChildItem "$program\node_modules\@wla" | ForEach-Object { [IO.Directory]::Delete($_.FullName) } }
     Remove-Item -Recurse -Force $program

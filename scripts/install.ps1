@@ -6,6 +6,7 @@
 #   2. creates the data folders and sets who may use each one
 #   3. installs the Python packages, LibreOffice and the models
 #   4. registers the scheduled tasks, switched off; start.ps1 switches them on
+#   5. makes the command "agent" and its shortcut on the desktop
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\common.psm1" -Force
 
@@ -92,6 +93,20 @@ $steps = foreach ($script in 'apply-permissions', 'check-permissions') {
 Register-ScheduledTask -TaskName 'permissions' -TaskPath $tasks -Force -Action $steps -User 'SYSTEM' -RunLevel Highest `
     -Trigger (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Daily -At '12:00') `
     -Settings (New-ScheduledTaskSettingsSet @settings -Priority 5 -ExecutionTimeLimit (New-TimeSpan -Hours 3) -Disable) | Out-Null
+
+# Tells me that the laptop is up. Windows logs event 27 at every start, also after hibernation, which is not a "start-up" for the other trigger.
+$woke = New-CimInstance -ClientOnly -CimClass (Get-CimClass MSFT_TaskEventTrigger -Namespace 'Root/Microsoft/Windows/TaskScheduler')
+$woke.Enabled = $true
+$woke.Subscription = "<QueryList><Query Path='System'><Select Path='System'>*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=27]]</Select></Query></QueryList>"
+Register-ScheduledTask -TaskName 'autostart' -TaskPath $tasks -Force -User 'SYSTEM' -RunLevel Highest `
+    -Action (New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument "/c `"$program\scripts\autostart.bat`"") `
+    -Trigger (New-ScheduledTaskTrigger -AtStartup), $woke -Settings (New-ScheduledTaskSettingsSet @settings -Disable) | Out-Null
+
+# 5. The command. This folder is on every user's search path, so "agent" works in any window
+Set-Content $command "@`"$program\scripts\agent.bat`" %*" -Encoding ascii
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+$link.TargetPath = "$program\scripts\agent.bat"
+$link.Save()
 
 Get-ScheduledTask -TaskPath $tasks | Format-Table TaskName, State -AutoSize
 "Installed. Next: edit $config as administrator, sign in to the services (docs\installation.md), then start.ps1"

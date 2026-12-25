@@ -29,7 +29,7 @@ Start a message with `&ai`, or reply to a message from the agent. In a voice not
 | --- | --- |
 | `&ai` and a request in your own words | Does it, or asks when something is unclear |
 | `&ai status` | Shows processor, memory, disks, battery and the state of the agent |
-| `&ai stop` | Ends everything. Start again on the laptop with `scripts\start.ps1` |
+| `&ai stop` | Ends everything. Start again on the laptop with `agent start` |
 | `&ai undo` | Restores the last file it replaced, for 30 days. Typed only |
 | `&ai show my tools` | Lists the saved tools |
 | `&ai disable tool <name>`, `restore tool <name>` | Switches a saved tool off or on |

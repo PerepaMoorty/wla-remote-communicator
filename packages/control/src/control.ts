@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -69,11 +70,12 @@ export class Control {
   #stopFile: string;
   #lastCleanup = 0;
   #voiceBusy = false;
-  #problem: () => string | null;
+  #problem: (since?: number) => string | null;
+  #goodbye: string | null = null; // the message that says I am being stopped
   #claudePausedUntil = 0; // the Claude plan limit was reached
 
   /** `problem` returns a reason why the agent must not run, such as a failed permission check. */
-  constructor(options: { db: DatabaseSync; config: Config; folders: Folders; links: Links; clock?: () => number; problem?: () => string | null }) {
+  constructor(options: { db: DatabaseSync; config: Config; folders: Folders; links: Links; clock?: () => number; problem?: (since?: number) => string | null }) {
     this.db = options.db;
     this.config = options.config;
     this.folders = options.folders;
@@ -162,8 +164,28 @@ export class Control {
       this.#lastCleanup = now;
       this.#cleanUp(now);
     }
+    this.#announce();
     void this.messages.flush();
     this.pump();
+  }
+
+  /** The scripts leave a file when they start or stop everything. I am told once, not after every crash of one program. */
+  #announce(): void {
+    const [started, stopping] = ["announce-start", "announce-stop"].map((name) => join(this.folders.control, name)) as [string, string];
+    if (existsSync(stopping)) {
+      if (!this.stopped && this.#links.bridge()) this.#goodbye ??= this.messages.add(null, `Stopped at the laptop, ${showTime(new Date(this.#clock()).toISOString())}. I stay off until I am started again there.`);
+      if (this.stopped || (this.#goodbye && this.messages.wasSent(this.#goodbye))) {
+        rmSync(stopping, { force: true }); // stop.ps1 waits for this
+        this.#goodbye = null;
+      }
+      return;
+    }
+    if (!existsSync(started)) return;
+    if (this.stopped) return rmSync(started, { force: true });
+    const ready = this.#backlogDone && this.#links.bridge() && this.#links.agent() && this.#links.runner(false) && this.#links.runner(true);
+    if (!ready || this.#problem(Date.now() - uptime() * 1_000)) return;
+    rmSync(started, { force: true });
+    this.messages.add(null, `The laptop agent is up and running.${this.#links.desktop() ? "" : " Nobody is signed in to Windows yet, so I cannot open applications or save files."}`);
   }
 
   #progress(task: Task, now: number): void {

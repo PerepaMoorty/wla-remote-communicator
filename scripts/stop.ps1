@@ -6,6 +6,14 @@ $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\common.psm1" -Force
 
 $found = @(Get-ScheduledTask -TaskPath $tasks -ErrorAction SilentlyContinue)
+
+# control tells me on WhatsApp first, and removes this file when the message is out
+$notice = "$defaultData\control\announce-stop"
+if ($found | Where-Object { $_.TaskName -eq 'control' -and $_.State -eq 'Running' }) {
+    Set-Content $notice 'stop'
+    for ($i = 0; $i -lt 30 -and (Test-Path $notice); $i++) { Start-Sleep -Milliseconds 500 }
+    if (Test-Path $notice) { Remove-Item $notice; 'The WhatsApp message could not be sent. Stopping anyway.' }
+}
 $found | Disable-ScheduledTask | Out-Null        # first, so that nothing starts again
 $found | Stop-ScheduledTask
 

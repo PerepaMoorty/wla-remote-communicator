@@ -18,6 +18,8 @@ $firewallRules = 'WLA-block-wla-run', 'WLA-block-home-network'
 $signInDenied = 'SeDenyInteractiveLogonRight', 'SeDenyNetworkLogonRight', 'SeDenyRemoteInteractiveLogonRight'
 $hiddenAccounts = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
 $defaultData = Join-Path $env:ProgramData 'WhatsAppLaptopAgent'
+$command = "$env:LOCALAPPDATA\Microsoft\WindowsApps\agent.bat"
+$shortcut = "$([Environment]::GetFolderPath('Desktop'))\Laptop Agent.lnk"      # not Join-Path: SYSTEM has no desktop, and that would be an error
 $accountNames = 'wla-bridge', 'wla-control', 'wla-agent', 'wla-run', 'wla-run-net'
 
 # Who may use each data folder. SYSTEM and Administrators always may; everyone not named here has no access.
@@ -211,4 +213,4 @@ function Get-FileRule($Config, $State, [string]$OwnerProfile, [string[]]$Closed)
     [pscustomobject]@{ Folders = $folders; Rules = $rules; Missing = $missing }
 }
 
-Export-ModuleMember -Function * -Variable note, program, node, python, tasks, services, firewallRules, signInDenied, hiddenAccounts, defaultData, accountNames, grants, writing, everything
+Export-ModuleMember -Function * -Variable note, program, node, python, tasks, services, firewallRules, signInDenied, hiddenAccounts, defaultData, command, shortcut, accountNames, grants, writing, everything
