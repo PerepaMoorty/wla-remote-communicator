@@ -38,7 +38,9 @@ export function buildTools(p: {
   const sent = new Set<string>(); // files already sent for this request
 
   async function find(query: Parameters<typeof search>[2]) {
-    const { matches, total } = await search(index, worker, { ...query, limit: config.maxResults });
+    let { matches, total } = await search(index, worker, { ...query, limit: config.maxResults });
+    // People name a file by what is in it: "my garden note"
+    if (!total && query.name && !query.text) ({ matches, total } = await search(index, worker, { ...query, name: undefined, text: query.name, limit: config.maxResults }));
     if (!matches.length) return "No matches.";
     if (matches.some((match) => match.excerpt)) await privateRead();
     const lines = matches.map((match) => {
