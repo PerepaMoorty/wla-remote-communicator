@@ -94,6 +94,10 @@ CREATE TABLE IF NOT EXISTS saved_commands (
 );
 
 CREATE TABLE IF NOT EXISTS notes (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Asked every second, and otherwise slower with every request ever made
+CREATE INDEX IF NOT EXISTS requests_by_state ON requests (state);
+CREATE INDEX IF NOT EXISTS outgoing_unsent ON outgoing (seq) WHERE sent_at IS NULL;
 `;
 
 export function openDatabase(folder: string): DatabaseSync {
