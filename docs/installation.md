@@ -109,6 +109,8 @@ Copy-Item "<downloaded file>" C:\ProgramData\WhatsAppLaptopAgent\control\client.
 
 Copy the address it prints into your own browser. When it says `Signed in`, delete both copies of the file.
 
+**Authenticator app, for adding commands.** Only needed if you want to add commands from WhatsApp, see [Commands](#commands).
+
 ## 7. Start
 
 In the administrator window:
@@ -149,6 +151,24 @@ Send yourself on WhatsApp:
 - **Never reset the password of a `wla-*` account.** Its stored sign-ins would be lost.
 - After `uninstall.ps1`, the stored sign-ins are useless even if you keep the data folder. Delete the folder before installing again, unless you need the log.
 
+## Commands
+
+A command makes the laptop itself do something, such as staying awake with the display off. Ask for one on WhatsApp, read its script, and approve it with a 6-digit code from an authenticator app. After that, `&ai <name>` runs it without Claude.
+
+**Set up the app once**, in the administrator window. Run it again for a new phone, or to unlock codes after five wrong ones:
+
+```powershell
+.\scripts\run-as.ps1 wla-control packages/control/src/set-up-codes.ts
+```
+
+Lock the authenticator app itself with a fingerprint or PIN. Otherwise your unlocked phone holds both WhatsApp and the codes.
+
+- **What a script can do:** ask for `keep awake`, `display off`, `lock`, `volume` and closing an application. Nothing else exists, so another kind of command needs a change in `packages/desktop/src/command_helper.py`.
+- **What it cannot do:** write or delete any file, read your user profile, change Windows, start or end programs, type, see windows, or use the internet. It gets at most 10% of the processor and 256 MB of memory.
+- **When a lasting command ends:** you send `&ai off`, use the mouse or keyboard, or close the lid. It also ends after 24 hours, and with `&ai stop` and `agent stop`.
+- **After a crash:** Windows ends the script and lets the laptop sleep again as soon as the program that watches it is gone. A changed volume is put back then, or when `desktop` next starts.
+- A command that reaches the laptop more than 10 minutes late is not run.
+
 ## Known limits
 
 - A file with loose permissions of its own is not noticed while another program keeps its folder locked. The check at the next start normally finds it.
@@ -159,6 +179,8 @@ Send yourself on WhatsApp:
 - `Windows`, `Program Files` and `ProgramData` are not closed to these accounts, because programs need them. The agent's own path checks refuse them.
 - `wla-bridge` can read `config.json`, so it knows your folder names and mail addresses, but it cannot open the files.
 
+- A script of a command can read files that every account on the laptop may read, such as those in `C:\dev`. It has no internet and can write nowhere, so it can only show you a short error text.
+
 ## Not tested yet
 
 The accounts, the installation, the sign-ins, the start and the permission check for all five accounts have been run on one real laptop. Look closely at these the first time:
@@ -166,6 +188,7 @@ The accounts, the installation, the sign-ins, the start and the permission check
 1. Starting by itself after a restart of Windows or after hibernation, and starting again after a crash.
 2. The check that looks only at what changed: tested with the real scripts and stand-in accounts (`tests/security/permissions-update.test.ts`), not yet with the installed ones.
 3. `uninstall.ps1`.
+4. Commands on the real laptop: turning the display off without going to sleep, closing the lid, and the firewall rule `WLA-block-commands`.
 
 ## Removing the M0 test
 

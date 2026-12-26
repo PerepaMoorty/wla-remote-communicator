@@ -26,6 +26,8 @@ Start a message with `&ai`, or reply to a message from the agent. In an English 
 
 If it does not know a task yet, it writes a small program for it, runs that on copies, and asks whether to keep it as a tool. Six tools come with it: Word to PDF, merge PDFs, split a PDF, convert images, Excel to CSV, and zip.
 
+You can also **add commands for the laptop itself**, such as `&ai add a command that keeps the laptop awake with the display off`. You see the whole script and approve it with a code from an authenticator app. See [Commands](docs/installation.md#commands).
+
 These exact commands work without Claude:
 
 | Send | What it does |
@@ -33,6 +35,8 @@ These exact commands work without Claude:
 | `&ai help` | Shows examples |
 | `&ai status` | Shows processor, memory, disks, battery and open applications |
 | `&ai what did you do today?` | Shows the log |
+| `&ai show my commands` | Lists the commands you added |
+| `&ai <name of a command>`, `&ai off` | Starts a command you added, or ends the one that is on. Starting is typed only |
 | `&ai undo` | Restores the last file it replaced, for 30 days. Typed only |
 | `&ai show my tools` | Lists the saved tools |
 | `&ai disable tool <name>`, `restore tool <name>` | Switches a saved tool off or on |
@@ -64,6 +68,7 @@ Five small programs share the work. Four of them run under Windows accounts of t
 - **It sees only your self-chat.** Messages from other chats are dropped before they are decrypted.
 - **Closed data stays closed.** Windows itself keeps the agent out of passwords, keys, browser data and the folders you choose. This is proved by really trying to open files as the agent's accounts: everything once a day, and what changed at every start and every 15 minutes. If one opens, the agent gets no work.
 - **It works on copies.** An original changes only after your `yes`, and `&ai undo` brings it back.
+- **A new command needs a code.** Its script runs closed in: no files, no internet, no other programs. It ends when you come back, close the lid or send `&ai off`, and also if anything crashes.
 - **Only a typed `yes` approves.** You reply to the message that shows the exact action. A voice note never approves anything.
 - **It cannot send email.** It only makes drafts.
 - **New programs run in a closed container**: no internet, no access to your files, and limits on time, memory and disk.

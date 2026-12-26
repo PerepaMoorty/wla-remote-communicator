@@ -10,7 +10,8 @@ const HELPER = join(import.meta.dirname, "command_helper.py");
 /** A copy of Python that only scripts of commands use, so that a firewall rule can keep them off the internet. install.ps1 makes it. */
 const SCRIPT_PYTHON = join(import.meta.dirname, "..", "python", "python.exe");
 const GRACE_SECONDS = 3;
-const RESTART_MS = 10_000;
+const ASK_MS = 10_000;
+const END_MS = 5_000;
 
 type Event = { event: "running" } | { event: "close"; app: string } | { event: "ended"; reason: CommandEnd; detail: string | null };
 
@@ -21,6 +22,7 @@ export function commandHandlers(p: {
   onEnded: (end: { name: string; reason: CommandEnd; detail: string | null }) => void;
   python?: string;
   grace?: number;
+  endMs?: number;
 }) {
   const record = join(p.folders.backups, "command-volume.json");
   const python = p.python ?? SCRIPT_PYTHON;
@@ -36,7 +38,7 @@ export function commandHandlers(p: {
   const ask = (request: object) => new Promise<string>((resolve, reject) => {
     const child = startHelper();
     let answer = "";
-    const timer = setTimeout(() => child.kill(), RESTART_MS);
+    const timer = setTimeout(() => child.kill(), ASK_MS);
     child.stdout.setEncoding("utf8").on("data", (text: string) => (answer += text));
     child.on("error", reject);
     child.on("close", () => (clearTimeout(timer), resolve(answer)));
@@ -56,7 +58,10 @@ export function commandHandlers(p: {
         let end: Extract<Event, { event: "ended" }> | null = null;
         let running = false;
         const { promise: ended, resolve: hasEnded } = Promise.withResolvers<void>();
-        const mine = { name, ended, end: () => void child.stdin.end() };
+        const mine = { name, ended, end: () => {
+          child.stdin.end();
+          setTimeout(() => child.kill(), p.endMs ?? END_MS).unref(); // if the helper hangs; Windows then ends the script
+        } };
         if (lasts) lasting = mine;
 
         createInterface(child.stdout).on("line", (line) => {

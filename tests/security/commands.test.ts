@@ -12,12 +12,12 @@ import { testFolder } from "../helpers.ts";
 const PYTHON = join(process.env.ProgramFiles!, "Python314", "python.exe");
 const FOREVER = "import time\nprint('keep awake')\ntime.sleep(9999)";
 
-function setUp(t: TestContext, grace = 9999) {
+function setUp(t: TestContext, grace = 9999, endMs?: number) {
   const root = testFolder(t);
   const ends: { name: string; reason: string; detail: string | null }[] = [];
   const closed: string[] = [];
   const { handlers, restore } = commandHandlers({
-    folders: { backups: root }, python: PYTHON, grace, onEnded: (end) => void ends.push(end),
+    folders: { backups: root }, python: PYTHON, grace, endMs, onEnded: (end) => void ends.push(end),
     close: async ({ app }) => (closed.push(app), { closed: true, message: "" }),
   });
   t.after(() => handlers.endCommand());
@@ -126,6 +126,15 @@ test("if the helper is killed, Windows ends the script, and I am told", async (t
   assert.deepEqual(h.running(mark), []);
 });
 
+test("off also works when the helper no longer answers", async (t) => {
+  const h = setUp(t, 9999, 0); // no time to answer
+  const mark = `mark_${Date.now()}`;
+  await h.lasting(`${mark} = 1\n${FOREVER}`);
+  assert.deepEqual(await h.handlers.endCommand(), { ended: "test" });
+  assert.equal(h.ends[0]!.detail, "it was ended from outside");
+  assert.deepEqual(h.running(mark), []);
+});
+
 test("if desktop dies, the script ends too", async (t) => {
   const h = setUp(t);
   const mark = `mark_${Date.now()}`;
@@ -146,7 +155,7 @@ test("if desktop dies, the script ends too", async (t) => {
 test("the volume goes back after off, and after a crash when desktop starts again", async (t) => {
   const h = setUp(t);
   const helper = join(import.meta.dirname, "../../packages/desktop/src");
-  const volume = () => Number(execFileSync(PYTHON, ["-c", `import sys; sys.path.insert(0, ${JSON.stringify(helper)}); import command_helper as h; print(h.get_volume())`], { encoding: "utf8" }));
+  const volume = () => Number(execFileSync(PYTHON, ["-B", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(helper)}); import command_helper as h; print(h.get_volume())`], { encoding: "utf8" }));
   let before: number;
   try {
     before = volume();
