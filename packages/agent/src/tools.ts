@@ -267,7 +267,7 @@ keep awake | display off | lock | volume 0 to 100 | close <application name>
 "keep awake" and the old volume are undone by themselves when a lasting command ends, so never write code for that. A lasting command is on for as long as its script runs, so it ends with a loop such as: while True: time.sleep(60). Never write exit conditions: "off", using the laptop and closing the lid always end it.
 If the wish needs anything else, do not call this; say that commands cannot do it.`,
       input: {
-        name: z.string().max(30).describe("Two or three lower-case words joined by hyphens, such as keep-awake"),
+        name: z.string().max(30).describe("Two or three lower-case words joined by hyphens, such as keep-awake. It must not end in on or off"),
         description: z.string().max(200).describe("One plain sentence for the owner: exactly what the script does"),
         lasting: z.boolean().describe("True if it stays on until it is ended, false if it does one thing and is done"),
         code: z.string().max(1_800),

@@ -2,7 +2,8 @@
 #Requires -PSEdition Desktop
 #Requires -RunAsAdministrator
 # Step 2 of the installation, and the way to update: run it again after the code changed.
-#   1. copies the programs to C:\Program Files, where the wla-* accounts cannot change them (C:\dev is open to every account)
+#   1. copies the programs to C:\Program Files, where the wla-* accounts cannot change them (C:\dev is open to every account),
+#      with a separate Python for commands that the firewall keeps off the internet
 #   2. creates the data folders and sets who may use each one
 #   3. installs the Python packages, LibreOffice and the models
 #   4. registers the scheduled tasks, switched off; start.ps1 switches them on
@@ -29,6 +30,15 @@ if ($LASTEXITCODE -ge 8) { throw "Copying the programs failed (robocopy code $LA
 New-Item -ItemType Directory -Force $links | Out-Null
 foreach ($package in Get-ChildItem "$program\packages" -Directory) { New-Item -ItemType Junction -Path "$links\$($package.Name)" -Target $package.FullName | Out-Null }
 Add-Type -Path "$program\scripts\windows.cs" -ReferencedAssemblies System.Core -OutputAssembly "$program\scripts\windows.dll" -IgnoreWarnings
+
+# Scripts of commands run under my own account, so they get a Python of their own that the firewall can tell apart
+$commandPython = "$program\packages\desktop\python"
+$pythonHome = Split-Path $python
+New-Item -ItemType Directory -Force $commandPython | Out-Null
+Copy-Item "$pythonHome\python.exe", "$pythonHome\python3*.dll", "$pythonHome\vcruntime*.dll" $commandPython
+Set-Content "$commandPython\python314._pth" "$pythonHome\Lib", "$pythonHome\DLLs" -Encoding ascii
+Get-NetFirewallRule -Name $firewallRules[2] -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+New-NetFirewallRule -Name $firewallRules[2] -DisplayName $firewallRules[2] -Direction Outbound -Action Block -Profile Any -Program "$commandPython\python.exe" | Out-Null
 
 # 2. The data folders. Each is closed before anything is put in it.
 foreach ($entry in $grants.GetEnumerator()) {

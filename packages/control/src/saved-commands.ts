@@ -26,7 +26,8 @@ export class SavedCommands {
   /** What is wrong with a proposed command, or null. I must be able to read all of it, exactly as it will run. */
   problem({ name, description, code }: SavedCommand): string | null {
     if (!/^[a-z]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 30) return "The name must be lower-case words joined by hyphens, at most 30 characters";
-    if (RESERVED.has(name) || /-(?:on|off)$/.test(name) || readCommand(name) || readCommand(name.replaceAll("-", " "))) return "That name already means something else";
+    if (/-(?:on|off)$/.test(name)) return 'The name must not end in "on" or "off", because those words switch commands on and off. Choose another ending, such as "dark" for a display that is off';
+    if (RESERVED.has(name) || readCommand(name) || readCommand(name.replaceAll("-", " "))) return "That name already means something else";
     if (!/^[\x20-\x7e]{5,200}$/.test(description)) return "The description must be one line of 5 to 200 plain characters";
     if (!/^[\x20-\x7e\n]+$/.test(code) || code.includes("```")) return "The script may use only plain ASCII characters, without tabs or ```";
     if (code.length > MAX_CODE || code.split("\n").some((line) => line.length > 120)) return `The script must have at most ${MAX_CODE} characters, and 120 in a line`;

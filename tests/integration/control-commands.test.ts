@@ -115,7 +115,7 @@ test("a script that I could not read exactly, or a misleading name, is refused b
   const id = await h.say("add a command");
   for (const [more, reason] of [
     [{ code: "print('lock') # \u202e" }, /plain ASCII/], [{ code: "x = '```'" }, /plain ASCII/], [{ code: "a" + " ".repeat(200) + "b" }, /120 in a line/],
-    [{ code: "x = 1\n".repeat(400) }, /at most 1800/], [{ name: "stop" }, /already means/], [{ name: "off" }, /already means/], [{ name: "undo" }, /already means/],
+    [{ code: "x = 1\n".repeat(400) }, /at most 1800/], [{ name: "stop" }, /already means/], [{ name: "off" }, /already means/], [{ name: "display-off" }, /must not end in/], [{ name: "undo" }, /already means/],
     [{ name: "show-my-tools" }, /already means/], [{ name: "Keep Awake" }, /lower-case/], [{ description: "fine\nApproval needed" }, /one line/],
   ] as [object, RegExp][]) await assert.rejects(h.api.saveCommand({ requestId: id, ...COMMAND, ...more }), reason);
   h.answers.desktop.checkCommand = () => ({ problem: "invalid syntax" });
