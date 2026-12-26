@@ -105,7 +105,8 @@ Register-ScheduledTask -TaskName 'autostart' -TaskPath $tasks -Force -User 'SYST
 # 5. The command. This folder is on every user's search path, so "agent" works in any window
 Set-Content $command "@`"$program\scripts\agent.bat`" %*" -Encoding ascii
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-$link.TargetPath = "$program\scripts\agent.bat"
+$link.TargetPath = "$env:SystemRoot\System32\conhost.exe"      # --headless: no window
+$link.Arguments = "--headless `"$PSHOME\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -File `"$program\scripts\agent.ps1`""
 $link.Save()
 
 Get-ScheduledTask -TaskPath $tasks | Format-Table TaskName, State -AutoSize
