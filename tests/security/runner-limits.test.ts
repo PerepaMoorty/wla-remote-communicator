@@ -9,10 +9,10 @@ const run = (t: Parameters<typeof runnerFor>[0], code: string, own: Partial<type
 
 test("an endless loop is stopped at the time limit (ST-12)", async (t) => {
   const started = Date.now();
-  const result = await run(t, "print('started', flush=True)\nwhile True: pass", { minutes: 0.2 }); // enough for Python to start on a busy laptop
-  assert.match(result.problem!, /still running after 0\.2 minutes/);
+  const result = await run(t, "print('started', flush=True)\nwhile True: pass", { minutes: 0.1 }); // enough for Python to start on a busy laptop
+  assert.match(result.problem!, /still running after 0\.1 minutes/);
   assert.equal(result.text, "started");
-  assert.ok(Date.now() - started < 25_000);
+  assert.ok(Date.now() - started < 15_000);
 });
 
 test("memory stops at the limit, for one program and for several together (ST-12)", async (t) => {
