@@ -118,4 +118,15 @@ export type DesktopHandlers = {
   saveNew: (p: { source: string; sha256: string; target: string }) => { done: boolean; message: string; path: string | null };
   undo: () => { done: boolean; message: string };
   notify: (p: { title: string; text: string }) => void;
+  checkCommand: (p: { code: string }) => { problem: string | null }; // reads the script, does not run it
+  startCommand: (p: { name: string; code: string; lasting: boolean }) => { started: boolean; message: string };
+  endCommand: () => { ended: string | null }; // name of the command that was on
+  runningCommand: () => { name: string | null };
+};
+
+// ---------- desktop -> control ----------
+/** Why a command ended: I sent "off", I used the laptop, I closed the lid, the time limit, its script was done, or something went wrong. */
+export type CommandEnd = "off" | "used" | "lid" | "time" | "finished" | "failed";
+export type DesktopCalls = {
+  commandEnded: (p: { name: string; reason: CommandEnd; detail: string | null }) => void;
 };
