@@ -444,7 +444,7 @@ export class Control {
       this.messages.add(row.id, heard + result.text + changed, quote);
     } catch (error) {
       if (this.#tasks.get(row.id) !== task) return;
-      if (!command && !this.#links.agent()) return; // agentGone decides what happens
+      if (!command && !this.#links.agent()) return this.#afterCrash(this.request(row.id)!);
       const reason = (error as Error).message;
       this.log.write({ requestId: row.id, event: "error", detail: { reason } });
       this.#finish(row.id, "failed", reason);

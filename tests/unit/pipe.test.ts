@@ -117,3 +117,29 @@ test("a request that arrives together with the end of the sign-in is not lost", 
   t.after(() => agent.close());
   assert.deepEqual(await Promise.race([Promise.all(answers), new Promise((done) => setTimeout(done, 2_000, "lost"))]), [1, 2]);
 });
+
+test("control hears that a process is gone before the calls to it fail, also when the process is already back", async (t) => {
+  const keys = testFolder(t);
+  createKeys(keys);
+  const pipe = newPipe();
+  const events: string[] = [];
+  let called = Promise.withResolvers<void>();
+  const server = await listen({
+    keys, pipe, handlers: () => ({}), onDisconnect: () => void events.push("gone"),
+    onConnect: (_, connection) => void connection.call("work").catch(() => (events.push("call failed"), called.resolve())),
+  });
+  t.after(() => server.close());
+  const forever = { work: () => new Promise(() => {}) };
+  const first = await connect({ role: "agent", keys, pipe, handlers: forever });
+  first.close();
+  await called.promise;
+  assert.deepEqual(events, ["gone", "call failed"]);
+  events.length = 0;
+  called = Promise.withResolvers();
+  await connect({ role: "agent", keys, pipe, handlers: forever });
+  const back = await connect({ role: "agent", keys, pipe, handlers: forever }); // the old connection is still open
+  t.after(() => back.close());
+  await called.promise;
+  assert.deepEqual(events, ["gone", "call failed"]);
+  assert.ok(server.get("agent")!.open);
+});

@@ -59,9 +59,9 @@ export class Connection {
     this.#handlers = handlers;
     this.closed = new Promise((resolve) => {
       const done = () => {
+        resolve(); // first, so that control knows that a process is gone before it handles the calls that failed with it
         for (const { reject } of this.#waiting.values()) reject(new Error("The connection closed"));
         this.#waiting.clear();
-        resolve();
       };
       if (socket.destroyed) done();
       else socket.once("close", done);
@@ -195,8 +195,12 @@ export function listen(options: {
       if (!sameProof((await answer)?.proof, proof(key, "client", role, nonce, hello.nonce))) throw new Error(`Wrong key for ${role}`);
 
       const connection = new Connection(socket, options.handlers(role), lines);
-      live.get(role)?.close(); // a restarted process replaces its old connection
+      const old = live.get(role);
       live.set(role, connection);
+      if (old) { // a restarted process replaces its old connection
+        old.close();
+        options.onDisconnect?.(role);
+      }
       socket.write(JSON.stringify({ ready: true }) + "\n");
       void connection.closed.then(() => {
         if (live.get(role) !== connection) return;
@@ -214,7 +218,7 @@ export function listen(options: {
     // `exclusive` pipes fail if another program already holds the name
     server.listen({ path: options.pipe ?? pipePath(), readableAll: true, writableAll: true }, () =>
       resolve({
-        get: (role) => live.get(role),
+        get: (role) => (live.get(role)?.open ? live.get(role) : undefined),
         close: () => new Promise((done) => {
           for (const connection of live.values()) connection.close();
           server.close(() => done());
