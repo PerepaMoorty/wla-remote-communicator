@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 621" width="760" height="621" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">An example chat</title><desc id="d">An invented WhatsApp chat: the agent sends a contract as PDF, then asks for approval before it changes a document.</desc>
+<defs><marker id="a5b6472" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6472"/></marker><marker id="a1f7a55" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a55"/></marker><marker id="ab3372f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3372f"/></marker><marker id="a2563a8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2563a8"/></marker><marker id="a9a5b00" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9a5b00"/></marker></defs>
+<rect x="1" y="1" width="758" height="619" rx="14" fill="#f7f9fb" stroke="#cbd2dc"/>
+<text x="30" y="36" font-size="16" fill="#1f2937" font-weight="600" text-anchor="start">You, writing to yourself</text>
+<text x="730" y="36" font-size="12.5" fill="#5b6472" font-weight="400" text-anchor="end">Invented example</text>
+<path d="M1 54H759" stroke="#cbd2dc"/>
+<rect x="300" y="72" width="430" height="43" rx="12" fill="#dff3e6" stroke="#b9dcc7" stroke-width="1.5"/>
+<text x="316" y="99" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">&amp;ai send the signed Flint contract as pdf</text>
+<rect x="30" y="128" width="430" height="110" rx="12" fill="#fff" stroke="#cbd2dc" stroke-width="1.5"/>
+<rect x="42" y="140" width="406" height="38" rx="7" fill="#eef2f7" stroke="#cbd2dc" stroke-width="1.5"/>
+<text x="56" y="164" font-size="12" fill="#b3372f" font-weight="700" text-anchor="start">PDF</text>
+<text x="92" y="164" font-size="14" fill="#1f2937" font-weight="600" text-anchor="start">Flint_contract_signed.pdf</text>
+<text x="46" y="201" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">[Agent] Here is the signed contract, last changed</text>
+<text x="46" y="222" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">on 3 December.</text>
+<rect x="300" y="256" width="430" height="64" rx="12" fill="#dff3e6" stroke="#b9dcc7" stroke-width="1.5"/>
+<text x="316" y="283" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">&amp;ai the date on page 2 of the proposal must be</text>
+<text x="316" y="304" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">19 January</text>
+<rect x="30" y="334" width="430" height="127" rx="12" fill="#fff" stroke="#cbd2dc" stroke-width="1.5"/>
+<text x="46" y="361" font-size="14.5" fill="#1f2937" font-weight="600" text-anchor="start">[Agent] Approval needed</text>
+<text x="46" y="382" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">Replace: Documents\Proposals\Proposal_v2.docx</text>
+<text x="46" y="403" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">Change: page 2, &quot;12 January&quot; becomes &quot;19 January&quot;</text>
+<text x="46" y="424" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">The edited copy is attached above.</text>
+<text x="46" y="445" font-size="14.5" fill="#1f2937" font-weight="600" text-anchor="start">Reply to this message with yes or no.</text>
+<rect x="300" y="475" width="430" height="43" rx="12" fill="#dff3e6" stroke="#b9dcc7" stroke-width="1.5"/>
+<text x="316" y="502" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">yes</text>
+<rect x="30" y="531" width="430" height="64" rx="12" fill="#fff" stroke="#cbd2dc" stroke-width="1.5"/>
+<text x="46" y="558" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">[Agent] Done. &quot;undo&quot; brings the old version back</text>
+<text x="46" y="579" font-size="14.5" fill="#1f2937" font-weight="400" text-anchor="start">for 30 days.</text>
+</svg>

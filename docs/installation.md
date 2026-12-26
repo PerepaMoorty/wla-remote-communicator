@@ -4,24 +4,12 @@ From nothing to the first answer. Do the steps in this order, on the laptop, sig
 
 - **Administrator window** means: right-click Start, choose **Terminal (Admin)**, then run `powershell`. The scripts need Windows PowerShell 5.1, not PowerShell 7.
 - Run every command in the project folder: `cd C:\dev\Remote_Communicator`
-- The system stays off until step 8.
+- The system stays off until step 7.
+- Only if you ran the early M0 test: first remove it, see [the end of this page](#removing-the-m0-test).
 
-## 1. Remove the M0 test
+![The setup in eight steps](images/setup.svg)
 
-Stop the M0 bridge if it is still running. Then, in an administrator window:
-
-```powershell
-.\.claude\prototypes\runner\undo.ps1
-Remove-Item -Recurse C:\ProgramData\WhatsAppLaptopAgent-M0-jobs
-```
-
-If it stops with "Python was not removed", keep Python: step 2 needs the same version. Everything else is gone by then, except the folder with the test passwords. Delete that:
-
-```powershell
-Remove-Item -Recurse "$env:LOCALAPPDATA\WhatsAppLaptopAgent-M0-runner"
-```
-
-## 2. Node, Python and the packages
+## 1. Node, Python and the packages
 
 Both must be installed **for all users**, because the service accounts use them. In an administrator window:
 
@@ -36,7 +24,7 @@ In an ordinary window:
 npm ci
 ```
 
-## 3. Create the Windows accounts
+## 2. Create the Windows accounts
 
 In an administrator window:
 
@@ -46,7 +34,7 @@ In an administrator window:
 
 It creates `wla-bridge`, `wla-control`, `wla-agent`, `wla-run` and `wla-run-net`. They are hidden, are not administrators, and cannot be used to sign in to Windows. `wla-run` has no internet, and `wla-run-net` cannot reach devices on your home network.
 
-## 4. Install
+## 3. Install
 
 In the same window:
 
@@ -56,7 +44,7 @@ In the same window:
 
 The first time, this downloads about 2.5 GB. It copies the programs to `C:\Program Files\WhatsAppLaptopAgent`, makes the data folders in `C:\ProgramData\WhatsAppLaptopAgent`, and adds the scheduled tasks, switched off.
 
-## 5. Write the configuration
+## 4. Write the configuration
 
 ```powershell
 notepad C:\ProgramData\WhatsAppLaptopAgent\config\config.json
@@ -74,7 +62,9 @@ Open it from the administrator window, or it cannot be saved. Replace every exam
 
 Browser data, SSH keys, `.env` files, key files and password databases are always closed. You do not have to list them.
 
-Then look at what will change, without changing anything:
+## 5. Preview the permissions
+
+Look at what will change, without changing anything:
 
 ```powershell
 .\scripts\apply-permissions.ps1 -WhatIf
@@ -82,11 +72,9 @@ Then look at what will change, without changing anything:
 
 Read the warnings: **"In the configuration, but not found" means a folder is misspelled, and is not protected.**
 
-## 6. What the permissions do to your files
+Step 7 applies the permissions. They add entries for the five `wla-*` accounts to your allowed folders, your secured data (including `AppData`) and folders that every account can write to, such as `C:\dev`. Your own access does not change. The first run can take some minutes.
 
-`start.ps1` applies them. They add entries for the five `wla-*` accounts to your allowed folders, your secured data (including `AppData`) and folders that every account can write to, such as `C:\dev`. Your own access does not change. The first run can take many minutes.
-
-## 7. Sign in to the services
+## 6. Sign in to the services
 
 Windows encrypts each stored sign-in for the account that made it. So each command must run **as the account that will use it**. `run-as.ps1` does that, while you type in your own window. Run it from the administrator window.
 
@@ -121,7 +109,7 @@ Copy-Item "<downloaded file>" C:\ProgramData\WhatsAppLaptopAgent\control\client.
 
 Copy the address it prints into your own browser. When it says `Signed in`, delete both copies of the file.
 
-## 8. Start
+## 7. Start
 
 In the administrator window:
 
@@ -135,6 +123,8 @@ A folder that another program keeps locked cannot be listed. It passes with a no
 
 At the end, all tasks except `permissions` should be `Running`.
 
+## 8. Test
+
 Send yourself on WhatsApp:
 
 ```text
@@ -143,15 +133,15 @@ Send yourself on WhatsApp:
 
 ## Daily use
 
-| You want to | Do this, in an administrator window |
+| You want to | Do this |
 | --- | --- |
 | Stop everything, also after a restart | `agent stop`, or the desktop shortcut `Laptop Agent` |
 | Start again, also after `&ai stop` | `agent start`, or the same shortcut. Both work in the background; a message box appears only for a question or an error |
 | See what the last `agent start` or `agent stop` did | As administrator, open `C:\ProgramData\WhatsAppLaptopAgent\setup\agent-command.log` |
-| Change the configuration | Edit it as in step 5, then `stop.ps1` and `start.ps1` |
-| Install a new version of the code | `npm ci`, then `install.ps1` and `start.ps1` |
-| See why a part does not run | `stop.ps1`, then `run-as.ps1 wla-control packages/control/src/index.ts`. The other parts work the same way |
-| Remove everything | `.\scripts\uninstall.ps1`. It asks before it deletes the data |
+| Change the configuration | Edit it as in step 4, then `agent stop` and `agent start` |
+| Install a new version of the code | `npm ci`, then `.\scripts\install.ps1` in an administrator window, then `agent start` |
+| See why a part does not run | In an administrator window: `.\scripts\stop.ps1`, then `.\scripts\run-as.ps1 wla-control packages/control/src/index.ts`. The other parts work the same way |
+| Remove everything | In an administrator window: `.\scripts\uninstall.ps1`. It asks before it deletes the data |
 
 - The parts start with Windows, even when nobody is signed in. Only `desktop` needs you to be signed in.
 - The permissions are set and proved again at every start and every 15 minutes. Mostly only what changed since the last proof is looked at, which takes seconds. Everything is looked at once a day, after a change of the configuration, and when Windows no longer knows all changes since the last proof.
@@ -171,12 +161,23 @@ Send yourself on WhatsApp:
 
 ## Not tested yet
 
-Steps 3, 4, 7 and 8 need administrator rights, so nobody has run them. Look closely at these the first time:
+The accounts, the installation, the sign-ins, the start and the permission check for all five accounts have been run on one real laptop. Look closely at these the first time:
 
-1. Creating the accounts, their logon rights and the firewall rules. The account commands worked in the M0 test. The logon rights are new, and so is the part of the firewall rules that names app containers.
-2. The scheduled tasks: starting with Windows, running while nobody is signed in, starting again after a crash, and `desktop` staying invisible.
-3. `run-as.ps1`, which lifts the sign-in ban for a moment to start its program.
-4. The permission check for all five accounts, on your real folders, run by Windows' own SYSTEM account.
-5. `uninstall.ps1`.
+1. Starting by itself after a restart of Windows or after hibernation, and starting again after a crash.
+2. The check that looks only at what changed: tested with the real scripts and stand-in accounts (`tests/security/permissions-update.test.ts`), not yet with the installed ones.
+3. `uninstall.ps1`.
 
-Tested for real, with the M0 accounts `wla-agent` and `wla-run` on invented files (`tests/security/permissions.test.ts`): allowed files can be read but not changed; secured files cannot be opened, also not through a folder link, after being moved, or with a direct "allow"; the data folder permissions for these two accounts; the check failing when something is open; repeating the script changes nothing; removing the entries again. Copying the programs to another folder was also tried.
+## Removing the M0 test
+
+Stop the M0 bridge if it is still running. Then, in an administrator window:
+
+```powershell
+.\.claude\prototypes\runner\undo.ps1
+Remove-Item -Recurse C:\ProgramData\WhatsAppLaptopAgent-M0-jobs
+```
+
+If it stops with "Python was not removed", keep Python: step 1 needs the same version. Everything else is gone by then, except the folder with the test passwords. Delete that:
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\WhatsAppLaptopAgent-M0-runner"
+```
