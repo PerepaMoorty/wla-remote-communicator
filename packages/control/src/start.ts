@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { createKeys, listen, openVault, type Config, type Connection, type Folders, type Handlers, type Incoming, type PipeServer } from "@wla/shared";
+import { createKeys, listen, openVault, type Config, type Connection, type DesktopCalls, type Folders, type Handlers, type Incoming, type PipeServer } from "@wla/shared";
 import { agentCalls } from "./agent-calls.ts";
 import { Control, type Links } from "./control.ts";
 import { openDatabase } from "./database.ts";
@@ -12,7 +12,8 @@ export async function startControl(options: { folders: Folders; config: Config; 
   const { folders, config } = options;
   createKeys(folders.keys);
   const db = openDatabase(folders.control);
-  const gmail = openGmail({ folder: folders.control, vault: openVault(folders.control), db, accounts: config.gmailAccounts, rootUrl: options.gmailRootUrl });
+  const vault = openVault(folders.control);
+  const gmail = openGmail({ folder: folders.control, vault, db, accounts: config.gmailAccounts, rootUrl: options.gmailRootUrl });
   const patterns = {
     get: (account: string, kind: string) => getPattern(db, account, kind),
     save: (account: string, kind: string, notes: string) => savePattern(db, account, kind, notes),
@@ -32,7 +33,7 @@ export async function startControl(options: { folders: Folders; config: Config; 
     desktop: () => calls(server?.get("desktop")),
   };
 
-  const control = new Control({ db, config, folders, links, problem: (since) => permissionProblem(folders, since) });
+  const control = new Control({ db, config, folders, links, vault, problem: (since) => permissionProblem(folders, since) });
   await control.tools.addStarterTools(join(import.meta.dirname, "..", "..", "..", "starter-tools"));
   control.recover();
 
@@ -45,15 +46,17 @@ export async function startControl(options: { folders: Folders; config: Config; 
       if (!connected) void links.desktop()?.notify({ title: "Laptop agent", text: "WhatsApp is not connected. If it does not come back, pair it again." }).catch(() => {});
     },
   };
+  const desktopCalls: Handlers = { commandEnded: (end: Parameters<DesktopCalls["commandEnded"]>[0]) => control.commandEnded(end) };
   const fromAgent = agentCalls(control, links, gmail, patterns);
 
   server = await listen({
     keys: folders.keys,
-    // Only the bridge may bring in messages, and only the agent may ask for actions
-    handlers: (role) => (role === "bridge" ? bridgeCalls : role === "agent" ? fromAgent : {}),
+    // Only the bridge may bring in messages, only the agent may ask for actions, and desktop may only say that a command ended
+    handlers: (role) => (role === "bridge" ? bridgeCalls : role === "agent" ? fromAgent : role === "desktop" ? desktopCalls : {}),
     onConnect: (role) => {
       console.log(`${role} connected`);
       if (role === "agent") control.pump();
+      if (role === "desktop") void control.desktopBack();
     },
     onDisconnect: (role) => {
       console.log(`${role} disconnected`);

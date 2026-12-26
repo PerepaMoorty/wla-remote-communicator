@@ -24,10 +24,10 @@ export type Patterns = {
 const PHOTO_TYPES = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
 // These change nothing and reveal nothing private, or are the agent's own notes for the log
-const NOT_RECORDED = new Set(["intent", "blocked", "result", "privateRead", "status", "findTools", "toolFolder", "emailAccounts"]);
+const NOT_RECORDED = new Set(["intent", "blocked", "result", "privateRead", "status", "findTools", "toolFolder", "savedCommands", "emailAccounts"]);
 // The agent may report how something ended after its request was cancelled
 const AFTERWARDS = new Set(["blocked", "result"]);
-const LONG_FIELDS = new Set(["requestId", "text", "question", "body", "notes", "summary", "reason", "options"]);
+const LONG_FIELDS = new Set(["requestId", "text", "question", "body", "notes", "summary", "reason", "options", "code", "description"]);
 
 type Async<T> = { [K in keyof T]: T[K] extends (p: infer P) => infer R ? (p: P) => R | Promise<R> : never };
 
@@ -267,6 +267,23 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       } finally {
         control.tools.discard(staged);
       }
+    },
+
+    savedCommands: () => control.commands.list(),
+    async saveCommand({ requestId, name, description, lasting, code }) {
+      const command = { name, description, lasting, code };
+      const problem = control.commands.problem(command) ?? (await desktop().checkCommand({ code })).problem;
+      if (problem) throw new ShownError(`The command was not accepted: ${problem}`);
+      const replaces = control.commands.exists(name);
+      const answer = await control.approve(requestId, async () => ({
+        action: { kind: "command", ...command },
+        text: `${replaces ? "Replace" : "Add"} the command: ${name}\nWhat it should do: ${description}\nHow long: ${lasting ? "until you send off, use the laptop or close the lid" : "it runs once"}\nIts whole script:\n\`\`\`${code}\`\`\``,
+      }), true);
+      if (!answer.approved) return { ...answer, message: "Not approved. Nothing was saved." };
+      control.markChanging(requestId);
+      control.commands.save(command);
+      control.recordChange(requestId, `${replaces ? "replaced" : "added"} the command ${name}`);
+      return { ...answer, message: `Saved. The owner uses it by sending "${control.config.marker} ${name}"${lasting ? ` and ends it with "${control.config.marker} off"` : ""}.` };
     },
 
     emailAccounts: () => gmail.accounts(),

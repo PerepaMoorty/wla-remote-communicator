@@ -1,7 +1,9 @@
 import type { LaptopStatus } from "@wla/shared";
 
 export type Command =
-  | { name: "help" | "status" | "stop" | "tools" | "tool report" | "undo" }
+  | { name: "help" | "status" | "stop" | "tools" | "tool report" | "undo" | "off" | "commands" }
+  | { name: "run"; command: string }
+  | { name: "command"; action: "describe" | "disable" | "restore" | "remove"; command: string }
   | { name: "log"; period: string }
   | { name: "tool"; action: "describe" | "disable" | "restore" | "previous"; tool: string };
 
@@ -14,6 +16,13 @@ export function readCommand(text: string): Command | null {
   if (/^(?:show |list )?(?:me )?(?:my |the |saved )?(?:saved )?tools$/.test(words)) return { name: "tools" };
   if (/^(?:show )?(?:my )?tools? report$/.test(words)) return { name: "tool report" };
   if (words === "undo") return { name: "undo" };
+  if (/^(?:turn |switch )?(?:it )?off$/.test(words)) return { name: "off" };
+  if (/^(?:show |list )?(?:me )?(?:my |the )?(?:saved )?commands$/.test(words)) return { name: "commands" };
+  const saved = /^(describe|disable|restore|enable|remove|delete)(?: the)? command ([a-z0-9][a-z0-9 -]*)$/.exec(words);
+  if (saved) {
+    const action = ({ enable: "restore", delete: "remove" } as Record<string, string>)[saved[1]!] ?? saved[1]!;
+    return { name: "command", action: action as "describe", command: saved[2]!.replaceAll(" ", "-") };
+  }
   const log = /^what (?:did|have) you (?:do|done)(?: (.+))?$/.exec(words) ?? /^(?:show )?(?:the |my )?log(?: (?:for )?(.+))?$/.exec(words);
   if (log) return { name: "log", period: log[1] ?? "today" };
   const tool = /^(describe|disable|restore|enable)(?: the)? tool ([a-z0-9][a-z0-9-]*)$/.exec(words);
@@ -29,6 +38,8 @@ ${marker} draft a mail from work to Ravi saying the session moves to Friday
 ${marker} convert the agenda Word file to PDF
 ${marker} what did you do today?
 ${marker} show my tools
+${marker} show my commands
+${marker} off (ends the command that is on)
 ${marker} undo (restores the last file I replaced)
 ${marker} stop (halts everything until you restart me at the laptop)
 Or send a voice note that begins with "agent".`;

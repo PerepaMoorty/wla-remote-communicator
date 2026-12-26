@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { configSchema, dataFolders, type Incoming, type Outgoing, type RunRequest, type RunResult } from "@wla/shared";
+import { configSchema, dataFolders, sha256, type Incoming, type Outgoing, type RunRequest, type RunResult } from "@wla/shared";
 import { agentCalls } from "../../packages/control/src/agent-calls.ts";
 import { Control, type Links } from "../../packages/control/src/control.ts";
 import { openDatabase } from "../../packages/control/src/database.ts";
@@ -46,6 +46,8 @@ export function setUp(t: TestContext, options: { root?: string; run?: (request: 
       open: () => ({ opened: true, message: "Opened" }), close: () => ({ closed: true, message: "Closed" }),
       replace: () => ({ done: true, message: "Replaced", backup: "b" }), saveNew: (p: any) => ({ done: true, message: "Saved", path: p.target }),
       undo: () => ({ done: true, message: "Restored plan.docx" }),
+      checkCommand: () => ({ problem: null }), startCommand: (p: any) => ({ started: true, message: `${p.name} is ${p.lasting ? "on" : "done"}.` }),
+      endCommand: () => ({ ended: null }), runningCommand: () => ({ name: null }),
     } as Record<string, (params: any) => unknown>,
     runner: { run: () => ({ ok: true, text: "", outputs: [], problem: null }), addPackage: () => ({ ok: true, message: "Installed" }), download: () => ({ ok: true, text: "", outputs: [], problem: null }) } as Record<string, (params: any) => unknown>,
   };
@@ -57,14 +59,24 @@ export function setUp(t: TestContext, options: { root?: string; run?: (request: 
     desktop: () => (online.desktop ? recorder("desktop", answers.desktop) : undefined),
   };
   const db = openDatabase(folders.control);
-  const control = new Control({ db, config, folders, links, clock: () => time.now });
+  // Notices a change, as the real one does, without starting PowerShell for every test
+  const vault = {
+    encrypt: (data: string | Uint8Array) => Buffer.from(JSON.stringify({ data: Buffer.from(data).toString("base64"), check: sha256(data) })),
+    decrypt: (sealed: Uint8Array) => {
+      const { data, check } = JSON.parse(Buffer.from(sealed).toString());
+      const opened = Buffer.from(data, "base64");
+      if (sha256(opened) !== check) throw new Error("changed");
+      return opened;
+    },
+  };
+  const control = new Control({ db, config, folders, links, vault, clock: () => time.now });
   const gmail = { accounts: () => ["work"], findSent: async () => [], createDraft: async (p: any) => ({ draftId: "d1", ...p }), updateDraft: async (p: any) => ({ draftId: "d1", account: "work", to: "a@example.com", subject: "s", body: "b", ...p }) };
   const patterns = { get: () => null, save: () => {}, countUse: () => 1, kinds: () => [] };
   const api: any = agentCalls(control, links, gmail, patterns);
   let next = 0;
   const h = {
     refuse: (): string | null => null,
-    root, folders, documents, config, sent, calls, online, time, running, db, control, api, answers,
+    root, folders, documents, config, sent, vault, calls, online, time, running, db, control, api, answers,
     answersFor: (method: string, answer: (params: any) => unknown) => void (agentAnswers[method] = answer),
     texts: () => sent.map((message) => message.text ?? ""),
     last: () => sent.at(-1)?.text ?? "",

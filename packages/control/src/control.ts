@@ -4,12 +4,14 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
   afterKeyword, canonicalJson, readMarker, realPath, removeSecrets, sha256, ShownError,
-  type AgentHandlers, type Answer, type BridgeHandlers, type Config, type DesktopHandlers, type Folders, type Incoming,
-  type Route, type RunnerHandlers, type RunResult,
+  type AgentHandlers, type Answer, type BridgeHandlers, type CommandEnd, type Config, type DesktopHandlers, type Folders, type Incoming,
+  type Route, type RunnerHandlers, type RunResult, type Vault,
 } from "@wla/shared";
+import { ApprovalCodes } from "./approval-codes.ts";
 import { help, readCommand, showStatus, type Command } from "./commands.ts";
 import { AuditLog, readPeriod, shorten, showTime } from "./log.ts";
 import { Messages } from "./messages.ts";
+import { SavedCommands } from "./saved-commands.ts";
 import { ToolRegistry } from "./tools.ts";
 
 type Calls<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<R> : never };
@@ -41,7 +43,7 @@ type Task = {
   resume: (() => void)[]; // continues once this task may run again
   gate: Promise<void> | null; // set while paused at a check-in
 };
-type Wait = { requestId: string; approval: boolean; answer: (text: string) => void; giveUp: (reason: Error) => void; deadline: number };
+type Wait = { requestId: string; approval: boolean; byCode: boolean; answer: (text: string) => void; giveUp: (reason: Error) => void; deadline: number };
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -49,6 +51,7 @@ const ANNOUNCE_AFTER = MINUTE;
 const DUPLICATE_WITHIN = 2 * MINUTE;
 const DELAYED_AFTER = 2 * MINUTE;
 const MAX_APPROVAL = 3_000; // characters; longer messages are split
+const RUN_WITHIN = 10 * MINUTE; // a command that reaches the laptop later is not run: I may no longer want it
 const MAX_ATTEMPTS = 2; // a request that keeps crashing the agent is given up
 
 class Cancelled extends Error {}
@@ -57,6 +60,8 @@ export class Control {
   readonly log: AuditLog;
   readonly messages: Messages;
   readonly tools: ToolRegistry;
+  readonly commands: SavedCommands;
+  readonly #codes: ApprovalCodes;
   readonly config: Config;
   readonly folders: Folders;
   readonly db: DatabaseSync;
@@ -71,11 +76,12 @@ export class Control {
   #lastCleanup = 0;
   #voiceBusy = false;
   #problem: (since?: number) => string | null;
+  #commandOff: boolean | null = null; // while stopping: whether the command that was on has ended
   #goodbye: string | null = null; // the message that says I am being stopped
   #claudePausedUntil = 0; // the Claude plan limit was reached
 
   /** `problem` returns a reason why the agent must not run, such as a failed permission check. */
-  constructor(options: { db: DatabaseSync; config: Config; folders: Folders; links: Links; clock?: () => number; problem?: (since?: number) => string | null }) {
+  constructor(options: { db: DatabaseSync; config: Config; folders: Folders; links: Links; vault: Vault; clock?: () => number; problem?: (since?: number) => string | null }) {
     this.db = options.db;
     this.config = options.config;
     this.folders = options.folders;
@@ -85,6 +91,8 @@ export class Control {
     const now = () => new Date(this.#clock());
     this.log = new AuditLog(this.db, now);
     this.tools = new ToolRegistry(this.db, this.folders.tools, now);
+    this.commands = new SavedCommands(this.db, options.vault, now);
+    this.#codes = new ApprovalCodes(this.folders.control, options.vault, () => this.#clock());
     this.messages = new Messages(this.db, (message) => this.#links.bridge()?.send(message) ?? null, now);
     this.#stopFile = join(this.folders.control, "stopped");
   }
@@ -173,10 +181,15 @@ export class Control {
   #announce(): void {
     const [started, stopping] = ["announce-start", "announce-stop"].map((name) => join(this.folders.control, name)) as [string, string];
     if (existsSync(stopping)) {
+      if (this.#commandOff === null) {
+        this.#commandOff = false;
+        void Promise.resolve(this.#links.desktop()?.endCommand()).catch(() => {}).finally(() => (this.#commandOff = true));
+      }
       if (!this.stopped && this.#links.bridge()) this.#goodbye ??= this.messages.add(null, `Stopped at the laptop, ${showTime(new Date(this.#clock()).toISOString())}. I stay off until I am started again there.`);
-      if (this.stopped || (this.#goodbye && this.messages.wasSent(this.#goodbye))) {
+      if (this.#commandOff && (this.stopped || (this.#goodbye && this.messages.wasSent(this.#goodbye)))) {
         rmSync(stopping, { force: true }); // stop.ps1 waits for this
         this.#goodbye = null;
+        this.#commandOff = null;
       }
       return;
     }
@@ -270,8 +283,8 @@ export class Control {
     if (readCommand(text)?.name === "stop") return false;
     const wait = this.#waits.get(replyTo);
     if (wait) {
-      if (wait.approval && source === "voice" && (isYes(text) || isNo(text))) {
-        this.messages.add(wait.requestId, "Voice notes cannot approve anything, because a word could be misheard. Please type yes or no as a reply to the approval message.");
+      if (wait.approval && source === "voice" && (wait.byCode || isYes(text) || isNo(text))) {
+        this.messages.add(wait.requestId, "Voice notes cannot approve anything, because a word could be misheard. Please type your answer as a reply to the approval message.");
         return true;
       }
       this.#seen(`reply:${id}`);
@@ -279,7 +292,7 @@ export class Control {
       wait.answer(text);
       return true;
     }
-    if (!isYes(text) && !isNo(text)) return false; // an ordinary follow-up
+    if (!isYes(text) && !isNo(text) && !isCode(text)) return false; // an ordinary follow-up
     const known = this.messages.requestOf(replyTo);
     if (!known) return false;
     this.#seen(`reply:${id}`);
@@ -292,8 +305,9 @@ export class Control {
     const now = this.#clock();
     const sentAt = new Date(request.sentAt).toISOString();
     const parent = request.replyTo ? this.messages.requestOf(request.replyTo)?.requestId ?? null : null;
-    const stop = readCommand(request.text)?.name === "stop";
-    const expired = !stop && now - request.sentAt > this.config.expiryHours * HOUR;
+    const command = this.#read(request.text)?.name;
+    const stop = command === "stop";
+    const expired = !stop && command !== "off" && now - request.sentAt > this.config.expiryHours * HOUR;
     this.db.prepare(
       "INSERT INTO requests (id, parent_id, source, text, sent_at, received_at, state, private_read) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(request.id, parent, request.source, request.text, sentAt, new Date(now).toISOString(), expired ? "expired" : "queued",
@@ -307,7 +321,9 @@ export class Control {
       if (!this.#seen("told-stopped")) this.messages.add(request.id, "I am stopped, so I did not run this. Start me again at the laptop.");
       return;
     }
-    const same = !parent && this.db.prepare(
+    if (command === "off") return void this.#off(request.id);
+    const same = !parent && command !== "run" && // on, off and on again is not a mistake
+      this.db.prepare(
       "SELECT id FROM requests WHERE id <> ? AND parent_id IS NULL AND lower(text) = lower(?) AND abs(julianday(sent_at) - julianday(?)) * 86400000 <= ? AND state <> 'cancelled'",
     ).get(request.id, request.text, sentAt, DUPLICATE_WITHIN);
     if (same) {
@@ -371,7 +387,7 @@ export class Control {
     const agentReady = !problem && !!this.#links.agent() && this.#clock() >= this.#claudePausedUntil;
     if (agentReady && this.db.prepare("SELECT 1 FROM voice_notes LIMIT 1").get()) return void this.#nextVoiceNote();
     for (const row of this.#rows("state = 'queued' ORDER BY sent_at, received_at")) {
-      const command = readCommand(row.text);
+      const command = this.#read(row.text);
       if (!command && !agentReady) continue; // exact commands still work without the agent
       void this.#run(row, command);
       return;
@@ -389,7 +405,7 @@ export class Control {
     const heard = row.source === "voice" ? `Heard: "${shorten(row.text, 200)}"\n` : "";
     try {
       let result: RunResult;
-      if (command && row.source === "voice" && ["undo", "tool"].includes(command.name)) {
+      if (command && row.source === "voice" && ["undo", "tool", "command", "run"].includes(command.name)) {
         result = { ok: true, text: "Please type this command, because a word could be misheard.", summary: "", route: "direct", tokens: 0, failedStep: null };
       } else if (command) {
         const text = await this.#runCommand(row.id, command);
@@ -440,17 +456,25 @@ export class Control {
       if (!link) throw new ShownError("Nobody is signed in to Windows, so I cannot do this until you sign in");
       return link;
     };
-    this.intentNow(requestId, command.name, "tool" in command ? command.tool : "period" in command ? command.period : "laptop");
+    this.intentNow(requestId, command.name, "tool" in command ? command.tool : "command" in command ? command.command : "period" in command ? command.period : "laptop");
     switch (command.name) {
       case "help": return help(this.config.marker);
       case "status": return showStatus(await desktop().status());
-      case "stop": return ""; // handled when the message arrives
+      case "stop": case "off": return ""; // handled when the message arrives
       case "tools": {
         const tools = this.tools.list();
         return tools.length
           ? `${tools.length} saved tools:\n${tools.map((tool) => `- ${tool.name}${tool.status === "active" ? "" : ` (${tool.status})`}: ${tool.description} Last run: ${tool.last_run_at ? showTime(tool.last_run_at) : "never"}.`).join("\n")}`
           : "There are no saved tools yet.";
       }
+      case "commands": {
+        const commands = this.commands.list();
+        return commands.length
+          ? `${commands.map(({ name, description, lasting, disabled }) => `- ${name}${disabled ? " (disabled)" : ""}${lasting ? ", until you send off, use the laptop or close the lid" : ""}: ${description}`).join("\n")}\nSend "${this.config.marker} ${commands[0]!.name}" to use one.`
+          : `There are no commands yet. Ask for one, such as: ${this.config.marker} add a command that locks the laptop`;
+      }
+      case "run": return this.#startCommand(requestId, command.command, desktop());
+      case "command": return this.#changeCommand(requestId, command);
       case "tool report": return this.toolReport();
       case "undo": {
         this.markChanging(requestId);
@@ -473,6 +497,85 @@ export class Control {
     }
   }
 
+  // ---------- commands that I added ----------
+
+  /** The fixed commands, then the ones I added. */
+  #read(text: string): Command | null {
+    return readCommand(text) ?? this.commands.read(text);
+  }
+
+  async #startCommand(requestId: string, name: string, desktop: Calls<DesktopHandlers>): Promise<string> {
+    const sentAt = Date.parse(this.request(requestId)!.sent_at);
+    if (this.#clock() - sentAt > RUN_WITHIN) return `I did not run ${name}, because the message is from ${showTime(new Date(sentAt).toISOString())}. Send it again if you still want it.`;
+    const command = this.commands.get(name)!;
+    if (command.disabled) return `${name} is disabled. "restore command ${name}" turns it back on.`;
+    this.markChanging(requestId);
+    // Noted first: if anything crashes from here on, desktopBack still tells me that it is no longer on
+    const on = command.lasting && !this.#on();
+    if (on) this.db.prepare("INSERT OR REPLACE INTO notes (key, value) VALUES ('command-on', ?)").run(name);
+    const { started, message } = await desktop.startCommand({ name, code: command.code, lasting: command.lasting });
+    if (on && !started) this.#forgetOn();
+    if (started) this.recordChange(requestId, `ran the command ${name}`);
+    return started && command.lasting ? `${message} It ends when you send "${this.config.marker} off", use the laptop or close the lid.` : message;
+  }
+
+  async #changeCommand(requestId: string, { action, command: name }: Extract<Command, { name: "command" }>): Promise<string> {
+    if (!this.commands.exists(name)) return `There is no command called ${name}.`;
+    if (action === "disable") { // always possible, because it only takes something away
+      this.commands.setEnabled(name, false);
+      return `${name} is disabled. "restore command ${name}" turns it back on.`;
+    }
+    if (action === "describe") {
+      const command = this.commands.get(name)!;
+      return `${name}${command.disabled ? " (disabled)" : ""}: ${command.description}\n\`\`\`${command.code}\`\`\``;
+    }
+    const verb = action === "remove" ? "Remove" : "Restore";
+    const { approved } = await this.approve(requestId, async () => ({ action: { kind: `${action} command`, name }, text: `${verb} the command ${name}` }), true);
+    if (!approved) return "Not approved. Nothing was changed.";
+    this.markChanging(requestId);
+    if (action === "remove") this.commands.remove(name);
+    else this.commands.setEnabled(name, true);
+    this.recordChange(requestId, `${action}d the command ${name}`);
+    return `${name} is ${action}d.`;
+  }
+
+  /** Runs at once, also while a request is busy. */
+  async #off(requestId: string): Promise<void> {
+    this.#finish(requestId, "done", null);
+    // Sent before this "off", but still waiting for its turn
+    for (const row of this.#rows("state = 'queued'")) if (this.#read(row.text)?.name === "run") this.cancel(row.id, null);
+    let text = "No command was on.";
+    try {
+      const ended = (await this.#links.desktop()?.endCommand())?.ended;
+      if (ended) text = `${ended} is off.`;
+    } catch {
+      text = "The part that runs commands stopped, so no command is on.";
+    }
+    this.#forgetOn();
+    this.log.write({ requestId, event: "result", tool: "off", detail: { text } });
+    this.messages.add(requestId, text);
+  }
+
+  commandEnded({ name, reason, detail }: { name: string; reason: CommandEnd; detail: string | null }): void {
+    this.#forgetOn();
+    this.log.write({ event: "result", tool: "command", target: name, detail: { reason, detail } });
+    if (reason === "off") return void (detail && this.messages.add(null, `${name}: ${detail}.`));
+    const why = { used: "because you are using the laptop", lid: "because the lid was closed", time: "because it was on for 24 hours", finished: "because its script was done", failed: `because something went wrong: ${detail}` }[reason];
+    this.messages.add(null, `${name} ended, ${why}.${detail && reason !== "failed" ? ` But ${detail}.` : ""}`);
+  }
+
+  /** desktop has connected. A command that was on did not survive if desktop or the laptop was restarted. */
+  async desktopBack(): Promise<void> {
+    const name = this.#on();
+    if (!name) return;
+    const running = await this.#links.desktop()?.runningCommand().catch(() => null);
+    if (!running || running.name === name || this.#on() !== name) return;
+    this.commandEnded({ name, reason: "failed", detail: "the laptop or a part of me was restarted" });
+  }
+
+  #on = () => (this.db.prepare("SELECT value FROM notes WHERE key = 'command-on'").get() as { value: string } | undefined)?.value;
+  #forgetOn = () => void this.db.prepare("DELETE FROM notes WHERE key = 'command-on'").run();
+
   toolReport(): string {
     const routes = this.db.prepare("SELECT route, count(*) AS n, avg(tokens_used) AS tokens FROM requests WHERE state = 'done' AND route IS NOT NULL GROUP BY route").all() as { route: Route; n: number; tokens: number }[];
     const of = (...names: Route[]) => routes.filter(({ route }) => names.includes(route));
@@ -492,6 +595,7 @@ export class Control {
     for (const row of open) this.cancel(row.id, null);
     void this.#links.runner(false)?.kill({}).catch(() => {});
     void this.#links.runner(true)?.kill({}).catch(() => {});
+    void this.#links.desktop()?.endCommand().catch(() => {});
     this.db.prepare("DELETE FROM voice_notes").run();
     this.db.prepare("DELETE FROM notes WHERE key = 'told-stopped'").run();
     this.#finish(stopId, "done", null);
@@ -521,13 +625,13 @@ export class Control {
   // ---------- questions and approvals ----------
 
   /** Asks me something and waits for a reply to that exact message. Other requests may run meanwhile. */
-  async #wait(requestId: string, text: string, approval: boolean, beforeSend?: (messageId: string) => void): Promise<string> {
+  async #wait(requestId: string, text: string, approval: boolean, beforeSend?: (messageId: string) => void, byCode = false): Promise<string> {
     const task = this.#task(requestId);
     const messageId = this.messages.add(requestId, text);
     beforeSend?.(messageId);
     const hours = approval ? this.config.approvalHours : this.config.replyTimeoutHours;
     const reply = new Promise<string>((answer, giveUp) => {
-      this.#waits.set(messageId, { requestId, approval, answer, giveUp, deadline: this.#clock() + hours * HOUR });
+      this.#waits.set(messageId, { requestId, approval, byCode, answer, giveUp, deadline: this.#clock() + hours * HOUR });
     });
     this.#setState(requestId, "waiting");
     this.#release(requestId);
@@ -553,28 +657,35 @@ export class Control {
   /**
    * Shows me one exact action and returns whether I approved it. `describe` is called again after my reply:
    * if anything about the action changed in the meantime, the approval does not count and I am asked again (SR-16).
+   * With `byCode`, only a code from my authenticator app approves it.
    */
-  async approve(requestId: string, describe: () => Promise<{ action: Record<string, unknown>; text: string }>): Promise<Answer> {
+  async approve(requestId: string, describe: () => Promise<{ action: Record<string, unknown>; text: string }>, byCode = false): Promise<Answer> {
     for (;;) {
+      const noCodes = byCode && this.#codes.problem();
+      if (noCodes) throw new ShownError(noCodes);
       const { action, text } = await describe();
       // What I read must be everything, in one message: nothing hidden as a secret and nothing pushed out of sight
       if (removeSecrets(text).found) throw new ShownError("This was not done, because its description contains what looks like a password or key, which I would have to hide from you");
       if (text.length > MAX_APPROVAL) throw new ShownError("This was not done, because its description is too long to show you in one message");
       const hash = sha256(canonicalJson({ requestId, ...action }));
       let messageId = "";
-      const reply = await this.#wait(requestId, `Approval needed\n${text}\nReply to this message with yes or no.`, true, (id) => {
+      const reply = await this.#wait(requestId, `Approval needed\n${text}\nReply to this message with ${byCode ? "the 6-digit code from your authenticator app, or no" : "yes or no"}.`, true, (id) => {
         messageId = id;
         this.db.prepare("INSERT INTO approvals (request_id, message_id, action, action_hash, expires_at) VALUES (?, ?, ?, ?, ?)")
           .run(requestId, id, text, hash, new Date(this.#clock() + this.config.approvalHours * HOUR).toISOString());
         this.log.write({ requestId, event: "approval", target: text, detail: { asked: true, actionHash: hash } });
-      });
-      const yes = isYes(reply);
+      }, byCode);
+      const yes = byCode ? isCode(reply) && this.#codes.accept(reply) : isYes(reply);
       const now = new Date(this.#clock()).toISOString();
       // One statement both checks and uses the approval, so it can never count twice
       const used = this.db.prepare(
         "UPDATE approvals SET decision = ?, used_at = ? WHERE message_id = ? AND decision IS NULL AND used_at IS NULL AND expires_at > ?",
       ).run(yes ? "yes" : "no", now, messageId, now).changes === 1;
       this.log.write({ requestId, event: "approval", target: text, detail: { decision: yes && used ? "yes" : "no", actionHash: hash } });
+      if (byCode && !yes && (isCode(reply) || isYes(reply))) {
+        this.messages.add(requestId, isYes(reply) ? "This needs a code instead of yes." : "That code is wrong, too old or already used.");
+        continue;
+      }
       if (!yes || !used) return { approved: false, comment: isNo(reply) ? null : reply };
       if (sha256(canonicalJson({ requestId, ...(await describe()).action })) === hash) return { approved: true, comment: null };
       this.messages.add(requestId, "Something changed after you approved this, so I did not do it. Here it is again:");
@@ -709,4 +820,5 @@ export class Control {
 
 // Only these exact words count. Anything else is treated as a correction, never as approval.
 const isYes = (text: string) => /^\s*yes\s*[.!]*\s*$/i.test(text);
+const isCode = (text: string) => /^\s*\d{3}\s?\d{3}\s*$/.test(text);
 const isNo = (text: string) => /^\s*no\s*[.!]*\s*$/i.test(text);

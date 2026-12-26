@@ -253,6 +253,32 @@ export function buildTools(p: {
       run: async ({ app }) => (await control.closeApp({ requestId, app })).message,
     },
     {
+      name: "saved_commands",
+      description: "Lists the commands the owner has added for the laptop itself. You cannot run them: the owner sends the marker and the name.",
+      input: {},
+      check: () => ({ target: "commands" }),
+      run: async () => (await control.savedCommands()).map((command) => JSON.stringify(command)).join("\n") || "There are none yet.",
+    },
+    {
+      name: "save_command",
+      description: `Proposes a new command for the laptop itself, or a new version of one, when the owner asks to add or change one. Call saved_commands first. The owner sees the whole script and approves it with a code.
+The script is Python 3.14, standard library, as short as possible. It runs closed in: no files, no internet, no other programs or windows, no keystrokes. It acts only by printing one of these lines, with flush=True:
+keep awake | display off | lock | volume 0 to 100 | close <application name>
+"keep awake" and the old volume are undone by themselves when a lasting command ends, so never write code for that. A lasting command is on for as long as its script runs, so it ends with a loop such as: while True: time.sleep(60). Never write exit conditions: "off", using the laptop and closing the lid always end it.
+If the wish needs anything else, do not call this; say that commands cannot do it.`,
+      input: {
+        name: z.string().max(30).describe("Two or three lower-case words joined by hyphens, such as keep-awake"),
+        description: z.string().max(200).describe("One plain sentence for the owner: exactly what the script does"),
+        lasting: z.boolean().describe("True if it stays on until it is ended, false if it does one thing and is done"),
+        code: z.string().max(1_800),
+      },
+      check: ({ name }) => ({ target: name }),
+      run: async (input) => {
+        const { message, comment } = await control.saveCommand({ requestId, ...input });
+        return `${message}${comment ? ` The owner wrote: ${comment}` : ""}`;
+      },
+    },
+    {
       name: "find_tools",
       description: "Finds saved tools for making or changing files. Always call it before run_code.",
       input: { query: z.string().describe("What should be done, in a few words, without file names") },

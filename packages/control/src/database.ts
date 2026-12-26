@@ -85,6 +85,14 @@ CREATE TABLE IF NOT EXISTS voice_notes (
     audio         BLOB NOT NULL
 );
 
+-- Commands that I approved with a code. The body is sealed with control's key.
+CREATE TABLE IF NOT EXISTS saved_commands (
+    name          TEXT PRIMARY KEY,
+    body          BLOB NOT NULL,
+    disabled      INTEGER NOT NULL,
+    approved_at   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS notes (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 

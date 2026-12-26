@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 const STEP_MS = 30_000; // authenticator apps show a new code every 30 seconds
 
 /** The six digits an authenticator app shows during one 30-second step (RFC 6238). */
-function codeAt(secret: Uint8Array, step: number): string {
+export function codeAt(secret: Uint8Array, step: number): string {
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(step));
   const mac = createHmac("sha1", secret).update(counter).digest();

@@ -38,7 +38,7 @@ test("does not claim to be running before the permission check has passed", asyn
   const h = setUp(t);
   let problem: string | null = "the permission check has not run since the laptop started";
   const links = { bridge: () => ({ send: async (message: any) => void h.sent.push(message) }), agent: () => ({}), runner: () => ({}), desktop: () => undefined } as any;
-  const control = new Control({ db: h.db, config: h.config, folders: h.folders, links, clock: () => h.time.now, problem: (since) => (since ? problem : null) });
+  const control = new Control({ db: h.db, config: h.config, folders: h.folders, links, vault: h.vault, clock: () => h.time.now, problem: (since) => (since ? problem : null) });
   leave(h, "announce-start");
   control.backlogFinished();
   control.tick();

@@ -54,6 +54,9 @@ export type EmailSample = { id: string; date: string; to: string; subject: strin
 export type Draft = { draftId: string; account: string; to: string; subject: string; body: string };
 export type Answer = { approved: boolean; comment: string | null };
 
+/** A command that I add from WhatsApp: a small script that only the closed place in desktop may run. */
+export type SavedCommand = { name: string; description: string; lasting: boolean; code: string };
+
 export type AgentCalls = {
   // Hook: control saves the intent before replying. It waits while a task is paused and fails after a stop.
   intent: (p: { requestId: string; tool: string; target: string; detail?: unknown }) => void;
@@ -82,6 +85,9 @@ export type AgentCalls = {
   toolFolder: (p: { name: string }) => { folder: string; version: number }; // for adapting or repairing a copy
   runTool: (p: { requestId: string; name: string; folder: string }) => JobResult & { approved: boolean; comment: string | null };
   saveTool: (p: { requestId: string; folder: string; replaces?: string }) => Answer & { name: string; version: number };
+
+  savedCommands: () => { name: string; description: string; lasting: boolean; disabled: boolean }[];
+  saveCommand: (p: SavedCommand & { requestId: string }) => Answer & { message: string }; // approved with a code, not with yes
 
   findSentEmails: (p: { requestId: string; account: string; query: string }) => EmailSample[];
   emailAccounts: () => string[];
