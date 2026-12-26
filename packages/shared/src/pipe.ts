@@ -12,6 +12,7 @@ export type Handler = (params: any) => unknown;
 export type Handlers = Record<string, Handler>;
 
 const MAX_MESSAGE = 64 * 1024 * 1024;
+const MAX_EARLY = 100;
 const LOGIN_TIMEOUT_MS = 5_000;
 
 export const pipePath = (name = process.env.WLA_PIPE ?? "wla-control") => `\\\\.\\pipe\\${name}`;
@@ -115,7 +116,8 @@ export class Connection {
 }
 
 class LineReader {
-  onLine: (line: string) => void = () => {};
+  #onLine: ((line: string) => void) | null = null;
+  #early: string[] = []; // arrived while nobody was listening, such as a first request right behind the sign-in
   #parts: Buffer[] = [];
   #size = 0;
 
@@ -127,7 +129,8 @@ class LineReader {
         this.#parts = [];
         this.#size = 0;
         start = end + 1;
-        this.onLine(line);
+        if (this.#onLine) this.#onLine(line);
+        else if (this.#early.push(line) > MAX_EARLY) return void socket.destroy();
       }
       if (start < data.length) {
         this.#parts.push(data.subarray(start));
@@ -135,6 +138,11 @@ class LineReader {
         if (this.#size > MAX_MESSAGE) socket.destroy();
       }
     });
+  }
+
+  set onLine(listener: ((line: string) => void) | null) {
+    this.#onLine = listener;
+    while (this.#onLine && this.#early.length) this.#onLine(this.#early.shift()!);
   }
 
   next(socket: Socket): Promise<any> {
@@ -145,7 +153,7 @@ class LineReader {
       this.onLine = (line) => {
         clearTimeout(timer);
         socket.off("close", fail);
-        this.onLine = () => {};
+        this.onLine = null;
         try {
           resolve(JSON.parse(line));
         } catch {

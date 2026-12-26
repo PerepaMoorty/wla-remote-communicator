@@ -91,3 +91,29 @@ test("waiting calls fail when the connection drops", async (t) => {
   await assert.rejects(call, /closed/);
   assert.equal(agent.open, false);
 });
+
+test("a request that arrives together with the end of the sign-in is not lost", async (t) => {
+  const keys = testFolder(t);
+  createKeys(keys);
+  const [pipe, slow] = [newPipe(), newPipe()];
+  const answers: Promise<unknown>[] = [];
+  const server = await listen({ keys, pipe, handlers: () => ({}), onConnect: (_, connection) => void answers.push(connection.call("first"), connection.call("second")) });
+  t.after(() => server.close());
+  // Passes everything on, but what control sends within 50 ms arrives as one block, as on a busy laptop
+  const relay = createServer((client) => {
+    const control = createConnection(pipe);
+    let block: Buffer[] = [];
+    control.on("data", (data) => {
+      if (!block.length) setTimeout(() => (client.write(Buffer.concat(block)), (block = [])), 50);
+      block.push(data as Buffer);
+    });
+    client.on("data", (data) => control.write(data));
+    client.on("close", () => control.destroy());
+    control.on("close", () => client.destroy());
+  });
+  await new Promise<void>((done) => relay.listen(slow, done));
+  t.after(() => relay.close());
+  const agent = await connect({ role: "agent", keys, pipe: slow, handlers: { first: () => 1, second: () => 2 } });
+  t.after(() => agent.close());
+  assert.deepEqual(await Promise.race([Promise.all(answers), new Promise((done) => setTimeout(done, 2_000, "lost"))]), [1, 2]);
+});
