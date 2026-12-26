@@ -46,7 +46,7 @@ export function setUp(t: TestContext, options: { root?: string; run?: (request: 
       open: () => ({ opened: true, message: "Opened" }), close: () => ({ closed: true, message: "Closed" }),
       replace: () => ({ done: true, message: "Replaced", backup: "b" }), saveNew: (p: any) => ({ done: true, message: "Saved", path: p.target }),
       undo: () => ({ done: true, message: "Restored plan.docx" }),
-      checkCommand: () => ({ problem: null }), startCommand: (p: any) => ({ started: true, message: `${p.name} is ${p.lasting ? "on" : "done"}.` }),
+      checkCommand: () => ({ problem: null }), startCommand: (p: any) => ({ started: true, on: p.lasting, message: `${p.name} is ${p.lasting ? "on" : "done"}.` }),
       endCommand: () => ({ ended: null }), runningCommand: () => ({ name: null }),
     } as Record<string, (params: any) => unknown>,
     runner: { run: () => ({ ok: true, text: "", outputs: [], problem: null }), addPackage: () => ({ ok: true, message: "Installed" }), download: () => ({ ok: true, text: "", outputs: [], problem: null }) } as Record<string, (params: any) => unknown>,

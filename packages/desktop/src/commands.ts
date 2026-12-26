@@ -7,11 +7,10 @@ import type { AsyncDesktop } from "./windows.ts";
 
 const PROGRAM_PYTHON = join(process.env.ProgramFiles ?? "C:\\Program Files", "Python314", "python.exe");
 const HELPER = join(import.meta.dirname, "command_helper.py");
-/** A copy of Python that only scripts of commands use, so that a firewall rule can keep them off the internet. install.ps1 makes it. */
-const SCRIPT_PYTHON = join(import.meta.dirname, "..", "python", "python.exe");
 const GRACE_SECONDS = 3;
 const ASK_MS = 10_000;
 const END_MS = 5_000;
+const START_MS = 45_000; // longer than the 30 seconds that a command that runs once may take
 
 type Event = { event: "running" } | { event: "close"; app: string } | { event: "ended"; reason: CommandEnd; detail: string | null };
 
@@ -20,12 +19,11 @@ export function commandHandlers(p: {
   folders: Pick<Folders, "backups">;
   close: AsyncDesktop["close"];
   onEnded: (end: { name: string; reason: CommandEnd; detail: string | null }) => void;
-  python?: string;
   grace?: number;
   endMs?: number;
+  startMs?: number;
 }) {
   const record = join(p.folders.backups, "command-volume.json");
-  const python = p.python ?? SCRIPT_PYTHON;
   let lasting: { name: string; end: () => void; ended: Promise<void> } | null = null;
 
   const startHelper = () => {
@@ -51,8 +49,7 @@ export function commandHandlers(p: {
     checkCommand: async ({ code }) => JSON.parse(await ask({ check: code })),
 
     async startCommand({ name, code, lasting: lasts }) {
-      if (!existsSync(python)) return { started: false, message: "The separate Python for commands is missing. Run install.ps1 again." };
-      if (lasts && lasting) return { started: false, message: `${lasting.name} is still on. Send "off" first.` };
+      if (lasts && lasting) return { started: false, on: false, message: `${lasting.name} is still on. Send "off" first.` };
       const child = startHelper();
       return new Promise((resolve) => {
         let end: Extract<Event, { event: "ended" }> | null = null;
@@ -63,28 +60,38 @@ export function commandHandlers(p: {
           setTimeout(() => child.kill(), p.endMs ?? END_MS).unref(); // if the helper hangs; Windows then ends the script
         } };
         if (lasts) lasting = mine;
+        const hangs = setTimeout(() => child.kill(), p.startMs ?? START_MS); // no other request runs until this one answers
+        const closes: ReturnType<AsyncDesktop["close"]>[] = [];
 
         createInterface(child.stdout).on("line", (line) => {
-          const event = JSON.parse(line) as Event;
+          let event: Event;
+          try {
+            event = JSON.parse(line);
+          } catch {
+            return void child.kill(); // not from the helper as I know it
+          }
           if (event.event === "ended") end = event;
-          else if (event.event === "close") void p.close({ app: event.app }).catch(() => {});
+          else if (event.event === "close") closes.push(p.close({ app: event.app }).catch(() => ({ closed: false, message: "The application could not be closed." })));
           else {
             running = true;
-            resolve({ started: true, message: `${name} is on.` });
+            clearTimeout(hangs);
+            resolve({ started: true, on: true, message: `${name} is on.` });
           }
         });
         child.on("error", () => {}); // "close" follows
         child.on("close", async () => {
+          clearTimeout(hangs);
           if (!end) await restore().catch(() => {}); // the helper itself was ended; Windows ended the script with it
           const { reason, detail } = end ?? { reason: "failed" as const, detail: "it was ended from outside" };
           if (lasting === mine) lasting = null;
           hasEnded();
           if (running) return p.onEnded({ name, reason, detail });
           const good = reason === "finished";
-          resolve({ started: good, message: good ? `${name} is done.` : `${name} did not run: ${detail ?? WHY[reason]}.` });
+          const open = (await Promise.all(closes)).filter(({ closed }) => !closed).map(({ message }) => ` ${message}`).join("");
+          resolve({ started: good, on: false, message: good ? `${name} is done.${open}` : `${name} did not run: ${detail ?? WHY[reason]}.` });
         });
         // stdin stays open: when it closes, because of "off" or because this process died, the command ends
-        child.stdin.write(JSON.stringify({ python, code, lasting: lasts, record, grace: p.grace ?? GRACE_SECONDS }) + "\n");
+        child.stdin.write(JSON.stringify({ code, lasting: lasts, record, grace: p.grace ?? GRACE_SECONDS }) + "\n");
       });
     },
 

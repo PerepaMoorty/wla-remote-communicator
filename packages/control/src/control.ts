@@ -7,6 +7,7 @@ import {
   type AgentHandlers, type Answer, type BridgeHandlers, type CommandEnd, type Config, type DesktopHandlers, type Folders, type Incoming,
   type Route, type RunnerHandlers, type RunResult, type Vault,
 } from "@wla/shared";
+import { setTimeout as delay } from "node:timers/promises";
 import { ApprovalCodes } from "./approval-codes.ts";
 import { help, readCommand, showStatus, type Command } from "./commands.ts";
 import { AuditLog, readPeriod, shorten, showTime } from "./log.ts";
@@ -52,6 +53,7 @@ const DUPLICATE_WITHIN = 2 * MINUTE;
 const DELAYED_AFTER = 2 * MINUTE;
 const MAX_APPROVAL = 3_000; // characters; longer messages are split
 const RUN_WITHIN = 10 * MINUTE; // a command that reaches the laptop later is not run: I may no longer want it
+const END_WITHIN = 12_000; // stop.ps1 waits 15 seconds
 const MAX_ATTEMPTS = 2; // a request that keeps crashing the agent is given up
 
 class Cancelled extends Error {}
@@ -183,7 +185,7 @@ export class Control {
     if (existsSync(stopping)) {
       if (this.#commandOff === null) {
         this.#commandOff = false;
-        void Promise.resolve(this.#links.desktop()?.endCommand()).catch(() => {}).finally(() => (this.#commandOff = true));
+        void this.#endCommand().finally(() => (this.#commandOff = true));
       }
       if (!this.stopped && this.#links.bridge()) this.#goodbye ??= this.messages.add(null, `Stopped at the laptop, ${showTime(new Date(this.#clock()).toISOString())}. I stay off until I am started again there.`);
       if (this.#commandOff && (this.stopped || (this.#goodbye && this.messages.wasSent(this.#goodbye)))) {
@@ -275,6 +277,7 @@ export class Control {
     const text = message.marked ? message.text : (readMarker(message.text, this.config.marker) ?? message.text);
     if (message.replyTo && this.#receiveReply(message.replyTo, message.id, text, "text")) return;
     if (!message.marked && !(message.replyTo && this.messages.requestOf(message.replyTo))) return;
+    if (isCode(text)) return this.#strayCode(message.id);
     this.#accept({ id: message.id, text, sentAt: message.sentAt, source: "text", replyTo: message.replyTo });
   }
 
@@ -299,6 +302,11 @@ export class Control {
     const approval = this.db.prepare("SELECT decision FROM approvals WHERE message_id = ?").get(replyTo) as { decision: string | null } | undefined;
     this.messages.add(known.requestId, approval ? `That approval is no longer open (${approval.decision ?? "replaced"}), so nothing was done.` : "Nothing is waiting for an answer to that message, so nothing was done.");
     return true;
+  }
+
+  /** A code that is not a reply to an approval. It is not saved and does not reach Claude. */
+  #strayCode(id: string): void {
+    if (!this.#seen(`reply:${id}`)) this.messages.add(null, "A code only counts as a reply to the approval message it is for. I did nothing with this one.");
   }
 
   #accept(request: { id: string; text: string; sentAt: number; source: "text" | "voice"; replyTo: string | null }): void {
@@ -350,6 +358,7 @@ export class Control {
         return;
       }
       if (note.reply_to && this.#receiveReply(note.reply_to, note.id, spoken, "voice")) return;
+      if (isCode(spoken)) return this.#strayCode(note.id);
       this.#accept({ id: note.id, text: spoken, sentAt: Date.parse(note.sent_at), source: "voice", replyTo: note.reply_to });
     } catch (error) {
       if (!this.#links.agent()) return; // kept, and tried again when the agent is back
@@ -511,18 +520,19 @@ export class Control {
     if (command.disabled) return `${name} is disabled. "restore command ${name}" turns it back on.`;
     this.markChanging(requestId);
     // Noted first: if anything crashes from here on, desktopBack still tells me that it is no longer on
-    const on = command.lasting && !this.#on();
-    if (on) this.db.prepare("INSERT OR REPLACE INTO notes (key, value) VALUES ('command-on', ?)").run(name);
-    const { started, message } = await desktop.startCommand({ name, code: command.code, lasting: command.lasting });
-    if (on && !started) this.#forgetOn();
+    const before = this.#on();
+    if (command.lasting) this.#setOn(name);
+    const { started, on, message } = await desktop.startCommand({ name, code: command.code, lasting: command.lasting });
+    if (command.lasting && !on) this.#setOn(before);
     if (started) this.recordChange(requestId, `ran the command ${name}`);
-    return started && command.lasting ? `${message} It ends when you send "${this.config.marker} off", use the laptop or close the lid.` : message;
+    return on ? `${message} It ends when you send "${this.config.marker} off", use the laptop or close the lid.` : message;
   }
 
   async #changeCommand(requestId: string, { action, command: name }: Extract<Command, { name: "command" }>): Promise<string> {
     if (!this.commands.exists(name)) return `There is no command called ${name}.`;
     if (action === "disable") { // always possible, because it only takes something away
       this.commands.setEnabled(name, false);
+      if (this.#on() === name) await this.#endCommand();
       return `${name} is disabled. "restore command ${name}" turns it back on.`;
     }
     if (action === "describe") {
@@ -533,7 +543,10 @@ export class Control {
     const { approved } = await this.approve(requestId, async () => ({ action: { kind: `${action} command`, name }, text: `${verb} the command ${name}` }), true);
     if (!approved) return "Not approved. Nothing was changed.";
     this.markChanging(requestId);
-    if (action === "remove") this.commands.remove(name);
+    if (action === "remove") {
+      this.commands.remove(name);
+      if (this.#on() === name) await this.#endCommand();
+    }
     else this.commands.setEnabled(name, true);
     this.recordChange(requestId, `${action}d the command ${name}`);
     return `${name} is ${action}d.`;
@@ -544,20 +557,23 @@ export class Control {
     this.#finish(requestId, "done", null);
     // Sent before this "off", but still waiting for its turn
     for (const row of this.#rows("state = 'queued'")) if (this.#read(row.text)?.name === "run") this.cancel(row.id, null);
-    let text = "No command was on.";
-    try {
-      const ended = (await this.#links.desktop()?.endCommand())?.ended;
-      if (ended) text = `${ended} is off.`;
-    } catch {
-      text = "The part that runs commands stopped, so no command is on.";
-    }
-    this.#forgetOn();
+    const text = await this.#endCommand();
     this.log.write({ requestId, event: "result", tool: "off", detail: { text } });
     this.messages.add(requestId, text);
   }
 
+  /** Whatever happens here, no command stays on: desktopBack ends one that is still on although it is not noted. */
+  async #endCommand(): Promise<string> {
+    const name = this.#on();
+    this.#setOn(undefined);
+    const desktop = this.#links.desktop();
+    const answer = await Promise.race([desktop?.endCommand().catch(() => undefined), delay(END_WITHIN, undefined, { ref: false })]);
+    if (answer) return answer.ended ? `${answer.ended} is off.` : "No command was on.";
+    return name ? `I could not confirm that ${name} is off, because the part that runs it does not answer. It ends as soon as that part hears me.` : "No command was on.";
+  }
+
   commandEnded({ name, reason, detail }: { name: string; reason: CommandEnd; detail: string | null }): void {
-    this.#forgetOn();
+    if (this.#on() === name) this.#setOn(undefined);
     this.log.write({ event: "result", tool: "command", target: name, detail: { reason, detail } });
     if (reason === "off") return void (detail && this.messages.add(null, `${name}: ${detail}.`));
     const why = { used: "because you are using the laptop", lid: "because the lid was closed", time: "because it was on for 24 hours", finished: "because its script was done", failed: `because something went wrong: ${detail}` }[reason];
@@ -566,15 +582,18 @@ export class Control {
 
   /** desktop has connected. A command that was on did not survive if desktop or the laptop was restarted. */
   async desktopBack(): Promise<void> {
-    const name = this.#on();
-    if (!name) return;
     const running = await this.#links.desktop()?.runningCommand().catch(() => null);
-    if (!running || running.name === name || this.#on() !== name) return;
+    const name = this.#on();
+    if (!running || running.name === name) return;
+    if (running.name && (!name || this.stopped)) return void (await this.#endCommand()); // I said "off" or "stop" while it could not hear me
+    if (!name) return;
     this.commandEnded({ name, reason: "failed", detail: "the laptop or a part of me was restarted" });
   }
 
   #on = () => (this.db.prepare("SELECT value FROM notes WHERE key = 'command-on'").get() as { value: string } | undefined)?.value;
-  #forgetOn = () => void this.db.prepare("DELETE FROM notes WHERE key = 'command-on'").run();
+  #setOn = (name: string | undefined) => void (name
+    ? this.db.prepare("INSERT OR REPLACE INTO notes (key, value) VALUES ('command-on', ?)").run(name)
+    : this.db.prepare("DELETE FROM notes WHERE key = 'command-on'").run());
 
   toolReport(): string {
     const routes = this.db.prepare("SELECT route, count(*) AS n, avg(tokens_used) AS tokens FROM requests WHERE state = 'done' AND route IS NOT NULL GROUP BY route").all() as { route: Route; n: number; tokens: number }[];
@@ -595,7 +614,7 @@ export class Control {
     for (const row of open) this.cancel(row.id, null);
     void this.#links.runner(false)?.kill({}).catch(() => {});
     void this.#links.runner(true)?.kill({}).catch(() => {});
-    void this.#links.desktop()?.endCommand().catch(() => {});
+    void this.#endCommand();
     this.db.prepare("DELETE FROM voice_notes").run();
     this.db.prepare("DELETE FROM notes WHERE key = 'told-stopped'").run();
     this.#finish(stopId, "done", null);
@@ -675,6 +694,7 @@ export class Control {
           .run(requestId, id, text, hash, new Date(this.#clock() + this.config.approvalHours * HOUR).toISOString());
         this.log.write({ requestId, event: "approval", target: text, detail: { asked: true, actionHash: hash } });
       }, byCode);
+      const mistyped = byCode && hasCode(reply) && !isCode(reply); // such as "code 123456": not a wrong try, and not a comment for Claude
       const yes = byCode ? isCode(reply) && this.#codes.accept(reply) : isYes(reply);
       const now = new Date(this.#clock()).toISOString();
       // One statement both checks and uses the approval, so it can never count twice
@@ -682,11 +702,11 @@ export class Control {
         "UPDATE approvals SET decision = ?, used_at = ? WHERE message_id = ? AND decision IS NULL AND used_at IS NULL AND expires_at > ?",
       ).run(yes ? "yes" : "no", now, messageId, now).changes === 1;
       this.log.write({ requestId, event: "approval", target: text, detail: { decision: yes && used ? "yes" : "no", actionHash: hash } });
-      if (byCode && !yes && (isCode(reply) || isYes(reply))) {
-        this.messages.add(requestId, isYes(reply) ? "This needs a code instead of yes." : "That code is wrong, too old or already used.");
+      if (byCode && !yes && (isCode(reply) || isYes(reply) || mistyped)) {
+        this.messages.add(requestId, mistyped ? "Please send only the 6 digits, or no." : isYes(reply) ? "This needs a code instead of yes." : "That code is wrong, too old or already used.");
         continue;
       }
-      if (!yes || !used) return { approved: false, comment: isNo(reply) ? null : reply };
+      if (!yes || !used) return { approved: false, comment: isNo(reply) || isCode(reply) ? null : reply };
       if (sha256(canonicalJson({ requestId, ...(await describe()).action })) === hash) return { approved: true, comment: null };
       this.messages.add(requestId, "Something changed after you approved this, so I did not do it. Here it is again:");
     }
@@ -821,4 +841,5 @@ export class Control {
 // Only these exact words count. Anything else is treated as a correction, never as approval.
 const isYes = (text: string) => /^\s*yes\s*[.!]*\s*$/i.test(text);
 const isCode = (text: string) => /^\s*\d{3}\s?\d{3}\s*$/.test(text);
+const hasCode = (text: string) => /\d(?:[\s-]?\d){4,7}/.test(text);
 const isNo = (text: string) => /^\s*no\s*[.!]*\s*$/i.test(text);

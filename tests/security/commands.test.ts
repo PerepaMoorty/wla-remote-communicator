@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -12,12 +13,12 @@ import { testFolder } from "../helpers.ts";
 const PYTHON = join(process.env.ProgramFiles!, "Python314", "python.exe");
 const FOREVER = "import time\nprint('keep awake')\ntime.sleep(9999)";
 
-function setUp(t: TestContext, grace = 9999, endMs?: number) {
+function setUp(t: TestContext, grace = 9999, endMs?: number, startMs?: number) {
   const root = testFolder(t);
   const ends: { name: string; reason: string; detail: string | null }[] = [];
   const closed: string[] = [];
   const { handlers, restore } = commandHandlers({
-    folders: { backups: root }, python: PYTHON, grace, endMs, onEnded: (end) => void ends.push(end),
+    folders: { backups: root }, grace, endMs, startMs, onEnded: (end) => void ends.push(end),
     close: async ({ app }) => (closed.push(app), { closed: true, message: "" }),
   });
   t.after(() => handlers.endCommand());
@@ -39,6 +40,9 @@ test("a script cannot read my profile, write or delete anything, change the regi
   writeFileSync(shared, "x");
   const other = spawn(PYTHON, ["-c", "import time; time.sleep(60)"]);
   t.after(() => other.kill());
+  const pipe = `wla-test-${process.pid}`;
+  const server = createServer().listen({ path: `\\\\.\\pipe\\${pipe}`, readableAll: true, writableAll: true });
+  t.after(() => server.close());
   const attempts = {
     read: `open(${JSON.stringify(mine)}).read()`,
     list: `os.listdir(${JSON.stringify(homedir())})`,
@@ -51,11 +55,46 @@ test("a script cannot read my profile, write or delete anything, change the regi
     registry: `winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\\WlaTest")`,
     "start a program": `subprocess.run(["cmd", "/c", "exit"])`,
     "end a program": `os.kill(${other.pid}, 9)`,
+    "read the project": `open(${JSON.stringify(import.meta.filename)}).read()`,
+    website: `socket.create_connection(("1.1.1.1", 443), 3)`,
+    "look up a name": `socket.getaddrinfo("example.com", 443)`,
+    "this laptop": `socket.create_connection(("127.0.0.1", 135), 2)`,
+    "network folder": `os.listdir(r"\\\\localhost\\C$")`,
+    "the agent's pipe": `open(r"\\\\.\\pipe\\${pipe}", "r+b", buffering=0)`,
   };
-  const code = `import os, subprocess, winreg, sys\nworked = []\n${Object.entries(attempts).map(([name, line]) => `try:\n  ${line}\n  worked.append("${name}")\nexcept OSError: pass`).join("\n")}\nsys.exit("worked: " + ", ".join(worked))`;
+  const code = `import os, socket, subprocess, winreg, sys\nworked = []\n${Object.entries(attempts).map(([name, line]) => `try:\n  ${line}\n  worked.append("${name}")\nexcept OSError: pass`).join("\n")}\nsys.exit("worked: " + ", ".join(worked))`;
   assert.equal(await h.once(code), "test did not run: worked:.");
   assert.equal(readFileSync(mine, "utf8"), "private");
   assert.equal(other.exitCode, null);
+});
+
+test("a script gets no connection of its helper, so it cannot speak to desktop in the helper's name", async (t) => {
+  const h = setUp(t);
+  const code = `import ctypes as c, sys
+k = c.WinDLL("kernel32"); k.GetFileType.argtypes = [c.c_void_p]; k.GetStdHandle.restype = c.c_void_p
+found = 0
+for handle in range(4, 4000, 4):
+    if handle in [k.GetStdHandle(n) for n in (-10, -11, -12)]: continue
+    try: found += k.GetFileType(handle) == 3
+    except OSError: pass
+sys.exit(f"pipes {found}")`;
+  assert.equal(await h.once(code), "test did not run: pipes 0.");
+});
+
+test("a helper that hangs does not hold up everything else", async (t) => {
+  const h = setUp(t, 9999, undefined, 0); // no time to start
+  assert.equal((await h.lasting(FOREVER)).message, "test did not run: it was ended from outside.");
+  assert.deepEqual(await h.handlers.runningCommand(), { name: null });
+  // A call to Windows that never returns, and one that is only slow
+  const watched = (steps: string) => execFileSync(PYTHON, ["-B", "-c", `import sys, time; sys.path.insert(0, ${JSON.stringify(join(import.meta.dirname, "../../packages/desktop/src"))}); import command_helper as h; h.HANGS_SECONDS = 2; dog = h.Watchdog()\n${steps}`], { encoding: "utf8" });
+  assert.throws(() => watched("time.sleep(20)"), { status: 1 });
+  assert.match(watched("for _ in range(5): dog.turns += 1; time.sleep(1)\nprint('alive')"), /alive/);
+});
+
+test("a lasting command whose script is done at once is not reported as on", async (t) => {
+  const h = setUp(t);
+  assert.deepEqual(await h.lasting("pass"), { started: true, on: false, message: "test is done." });
+  assert.deepEqual(h.ends, []);
 });
 
 test("a script cannot type, or see other windows", async (t) => {
@@ -92,7 +131,7 @@ test("an unknown request, too many requests, too much memory or an error ends th
 
 test("a script that never ends uses little processor time and stops at once on off", async (t) => {
   const h = setUp(t);
-  assert.deepEqual(await h.lasting("while True: pass"), { started: true, message: "test is on." });
+  assert.deepEqual(await h.lasting("while True: pass"), { started: true, on: true, message: "test is on." });
   assert.deepEqual(await h.handlers.runningCommand(), { name: "test" });
   assert.match((await h.lasting(FOREVER)).message, /still on/);
   const began = Date.now();
@@ -141,7 +180,7 @@ test("if desktop dies, the script ends too", async (t) => {
   const url = new URL("../../packages/desktop/src/commands.ts", import.meta.url).href;
   const desktop = spawn(process.execPath, ["--input-type=module", "-e", `
     const { commandHandlers } = await import(${JSON.stringify(url)});
-    const { handlers } = commandHandlers({ folders: { backups: ${JSON.stringify(h.root)} }, python: ${JSON.stringify(PYTHON)}, grace: 9999, onEnded() {}, close() {} });
+    const { handlers } = commandHandlers({ folders: { backups: ${JSON.stringify(h.root)} }, grace: 9999, onEnded() {}, close() {} });
     await handlers.startCommand({ name: "x", lasting: true, code: ${JSON.stringify(`${mark} = 1\n${FOREVER}`)} });
     console.log("on");`]);
   t.after(() => desktop.kill());

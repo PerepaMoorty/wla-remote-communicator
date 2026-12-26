@@ -125,7 +125,7 @@ export type DesktopHandlers = {
   undo: () => { done: boolean; message: string };
   notify: (p: { title: string; text: string }) => void;
   checkCommand: (p: { code: string }) => { problem: string | null }; // reads the script, does not run it
-  startCommand: (p: { name: string; code: string; lasting: boolean }) => { started: boolean; message: string };
+  startCommand: (p: { name: string; code: string; lasting: boolean }) => { started: boolean; on: boolean; message: string }; // on: it is a lasting one, and still running
   endCommand: () => { ended: string | null }; // name of the command that was on
   runningCommand: () => { name: string | null };
 };

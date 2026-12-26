@@ -1,7 +1,7 @@
 """Runs one saved command and makes sure that it ends, whatever its script does.
 
-The script itself can do almost nothing. It has a token that cannot read my profile or write anywhere, low integrity, and
-a job object: one process, little memory and processor time, no other windows, no keystrokes. It asks for things by
+The script itself can do almost nothing. It runs in an app container without any rights, so it cannot read my files, write
+anywhere or use a network, and in a job object: one process, little memory and processor time, no other windows. It asks for things by
 printing a line, and only the actions below exist. This program carries them out and undoes them at the end.
 
 desktop sends one line of JSON on stdin and keeps stdin open. If stdin closes, because of "off" or because desktop died,
@@ -9,45 +9,39 @@ the command ends. If this program dies, Windows ends the script and lets the lap
 does not undo is the volume, so that is written to a file first, and {"restore": true} puts it back.
 Events go out on stdout, one line of JSON each.
 """
-import ctypes as c, ctypes.wintypes as w, json, msvcrt, os, queue, re, subprocess, sys, threading, time
+import ctypes as c, ctypes.wintypes as w, json, msvcrt, os, queue, re, shutil, subprocess, sys, threading, time
 
 MB = 1024 * 1024
 ONCE_SECONDS = 30
 LASTING_SECONDS = 24 * 3600  # a forgotten command ends by itself
 MAX_REQUESTS = 20  # in a minute
 MAX_LINE = 200
+HANGS_SECONDS = 10
+CONTAINER = "WhatsAppLaptopAgent.command"
 
 kernel = c.WinDLL("kernel32", use_last_error=True)
-advapi = c.WinDLL("advapi32", use_last_error=True)
+userenv = c.WinDLL("userenv")
 user32 = c.WinDLL("user32", use_last_error=True)
 ole32 = c.WinDLL("ole32")
 powrprof = c.WinDLL("powrprof")
-for function in (kernel.GetCurrentProcess, kernel.CreateJobObjectW, kernel.PowerCreateRequest, user32.CreateWindowExW):
+for function in (kernel.CreateMutexW, kernel.CreateJobObjectW, kernel.PowerCreateRequest, user32.CreateWindowExW):
     function.restype = w.HANDLE
 kernel.CreateJobObjectW.argtypes = [c.c_void_p, w.LPCWSTR]
 kernel.SetInformationJobObject.argtypes = [w.HANDLE, c.c_int, c.c_void_p, w.DWORD]
-kernel.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
 kernel.TerminateJobObject.argtypes = [w.HANDLE, w.UINT]
-kernel.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
-kernel.ResumeThread.argtypes = [w.HANDLE]
+kernel.CreateMutexW.argtypes = [c.c_void_p, w.BOOL, w.LPCWSTR]
+kernel.ReleaseMutex.argtypes = [w.HANDLE]
 kernel.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
 kernel.GetExitCodeProcess.argtypes = [w.HANDLE, c.POINTER(w.DWORD)]
 kernel.PowerSetRequest.argtypes = [w.HANDLE, c.c_int]
-advapi.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, c.POINTER(w.HANDLE)]
-advapi.GetTokenInformation.argtypes = [w.HANDLE, c.c_int, c.c_void_p, w.DWORD, c.POINTER(w.DWORD)]
-advapi.SetTokenInformation.argtypes = [w.HANDLE, c.c_int, c.c_void_p, w.DWORD]
-advapi.ConvertStringSidToSidW.argtypes = [w.LPCWSTR, c.POINTER(c.c_void_p)]
-advapi.CreateRestrictedToken.argtypes = [w.HANDLE, w.DWORD, w.DWORD, c.c_void_p, w.DWORD, c.c_void_p, w.DWORD, c.c_void_p, c.POINTER(w.HANDLE)]
-advapi.CreateProcessAsUserW.argtypes = [w.HANDLE, w.LPCWSTR, w.LPWSTR, c.c_void_p, c.c_void_p, w.BOOL, w.DWORD, c.c_void_p, w.LPCWSTR, c.c_void_p, c.c_void_p]
+kernel.UpdateProcThreadAttribute.argtypes = [c.c_void_p, w.DWORD, c.c_size_t, c.c_void_p, c.c_size_t, c.c_void_p, c.c_void_p]
+userenv.CreateAppContainerProfile.argtypes = [w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, c.c_void_p, w.DWORD, c.POINTER(c.c_void_p)]
+userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [w.LPCWSTR, c.POINTER(c.c_void_p)]
 user32.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 
 
-class SidAndAttributes(c.Structure):
-    _fields_ = [("Sid", c.c_void_p), ("Attributes", w.DWORD)]
-
-
-class Groups(c.Structure):
-    _fields_ = [("Count", w.DWORD), ("First", SidAndAttributes)]
+class Capabilities(c.Structure):
+    _fields_ = [("Sid", c.c_void_p), ("List", c.c_void_p), ("Count", w.DWORD), ("Reserved", w.DWORD)]
 
 
 class Limits(c.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
@@ -60,7 +54,8 @@ class Limits(c.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 class Startup(c.Structure):
     _fields_ = [("cb", w.DWORD), ("r1", w.LPWSTR), ("desktop", w.LPWSTR), ("title", w.LPWSTR)] + \
                [(f"n{i}", w.DWORD) for i in range(7)] + [("flags", w.DWORD), ("show", w.WORD), ("cb2", w.WORD),
-                ("r2", c.c_void_p), ("stdin", w.HANDLE), ("stdout", w.HANDLE), ("stderr", w.HANDLE)]
+                ("r2", c.c_void_p), ("stdin", w.HANDLE), ("stdout", w.HANDLE), ("stderr", w.HANDLE),
+                ("attributes", c.c_void_p)]
 
 
 class ProcessInfo(c.Structure):
@@ -97,29 +92,6 @@ def say(**event):
 
 
 # ---------- the closed place the script runs in ----------
-def sid(text):
-    result = c.c_void_p()
-    check(advapi.ConvertStringSidToSidW(text, c.byref(result)))
-    return result.value
-
-
-def closed_token():
-    """My own token, but a file or program opens only if every user may open it too. My files do not."""
-    mine, closed, size = w.HANDLE(), w.HANDLE(), w.DWORD()
-    check(advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0xF01FF, c.byref(mine)))
-    advapi.GetTokenInformation(mine, 28, None, 0, c.byref(size))
-    session = c.create_string_buffer(size.value)
-    check(advapi.GetTokenInformation(mine, 28, session, size, c.byref(size)))
-    # This session, needed to start at all; Everyone; RESTRICTED; Users, which Windows and Python need.
-    # So a script can read what every account on the laptop may read, such as C:\dev, but nothing in my profile.
-    groups = [Groups.from_buffer(session).First.Sid, sid("S-1-1-0"), sid("S-1-5-12"), sid("S-1-5-32-545")]
-    allowed = (SidAndAttributes * 4)(*[SidAndAttributes(group, 0) for group in groups])
-    check(advapi.CreateRestrictedToken(mine, 1, 0, None, 0, None, 4, allowed, c.byref(closed)))  # 1: no privileges
-    low = SidAndAttributes(sid("S-1-16-4096"), 0x20)
-    check(advapi.SetTokenInformation(closed, 25, c.byref(low), c.sizeof(low) + 12))
-    return closed
-
-
 def closed_job():
     job = check(kernel.CreateJobObjectW(None, None))
     limits = Limits()
@@ -134,23 +106,47 @@ def closed_job():
     return job
 
 
-def start(python, code, job, stdin, stdout, stderr):
+def closed_place():
+    """The app container, made on first use. Only one command at a time does this, because Windows fails if two do."""
+    container = c.c_void_p()
+    turn = check(kernel.CreateMutexW(None, False, CONTAINER))  # Windows gives it back if this program dies
+    kernel.WaitForSingleObject(turn, 5_000)
+    try:
+        userenv.CreateAppContainerProfile(CONTAINER, CONTAINER, CONTAINER, None, 0, c.byref(c.c_void_p()))  # fails if it exists
+        if userenv.DeriveAppContainerSidFromAppContainerName(CONTAINER, c.byref(container)):
+            raise Failed("Windows did not make the closed place for its script")
+        profile = os.path.join(os.environ["LOCALAPPDATA"], "Packages", CONTAINER)
+        if os.path.exists(profile):
+            shutil.rmtree(profile)  # the only place that it could write to
+        return container
+    finally:
+        kernel.ReleaseMutex(turn)
+
+
+def start(code, job, stdin, stdout, stderr):
+    """Starts Python in an app container without any rights. It is in the job from its first instruction."""
+    container = closed_place()
+    rights = Capabilities(container.value, None, 0, 0)  # none, so no internet, network or files of mine
+    jobs = (w.HANDLE * 1)(job)
+    handles = (w.HANDLE * 3)(stdin, stdout, stderr)
+    for handle in handles:
+        os.set_handle_inheritable(handle, True)
+    size = c.c_size_t()
+    kernel.InitializeProcThreadAttributeList(None, 3, 0, c.byref(size))
+    attributes = c.create_string_buffer(size.value)
+    check(kernel.InitializeProcThreadAttributeList(attributes, 3, 0, c.byref(size)))
+    # The container, the job, and the only handles it gets. Without the last one it could write to desktop directly
+    for number, value in ((0x20009, rights), (0x2000D, jobs), (0x20002, handles)):
+        check(kernel.UpdateProcThreadAttribute(attributes, 0, number, c.byref(value), c.sizeof(value), None, None))
     startup, info = Startup(), ProcessInfo()
     startup.cb, startup.flags = c.sizeof(startup), 0x100
-    startup.stdin, startup.stdout, startup.stderr = stdin, stdout, stderr
-    for handle in (stdin, stdout, stderr):
-        os.set_handle_inheritable(handle, True)
-    line = c.create_unicode_buffer(subprocess.list2cmdline([python, "-I", "-S", "-u", "-X", "utf8", "-c", code]))
+    startup.stdin, startup.stdout, startup.stderr = handles
+    startup.attributes = c.addressof(attributes)
+    line = c.create_unicode_buffer(subprocess.list2cmdline([sys.executable, "-I", "-S", "-u", "-X", "utf8", "-c", code]))
     root = os.environ["SystemRoot"]
-    environment = c.create_unicode_buffer(f"SystemRoot={root}\0\0")
-    # No console, Unicode environment, and paused until it is in the job
-    check(advapi.CreateProcessAsUserW(closed_token(), python, line, None, None, True, 0x8 | 0x400 | 0x4, environment, root, c.byref(startup), c.byref(info)))
-    try:
-        check(kernel.AssignProcessToJobObject(job, info.process))
-    except OSError:
-        kernel.TerminateProcess(info.process, 1)
-        raise
-    kernel.ResumeThread(info.thread)
+    environment = c.create_unicode_buffer(f"LOCALAPPDATA={os.environ['LOCALAPPDATA']}\0SystemRoot={root}\0\0")  # Windows needs both to start it
+    # Extended start-up information, no console, Unicode environment
+    check(kernel.CreateProcessW(sys.executable, line, None, None, True, 0x80000 | 0x8 | 0x400, environment, root, c.byref(startup), c.byref(info)))
     return info.process
 
 
@@ -200,7 +196,7 @@ def restore(record):
 
 class Actions:
     def __init__(self, lasting, record):
-        self.lasting, self.record, self.times = lasting, record, []
+        self.lasting, self.record, self.times, self.awake = lasting, record, [], False
 
     def carry_out(self, line):
         now = time.monotonic()
@@ -230,14 +226,33 @@ class Actions:
 
     def keep_awake(self):
         """Windows forgets this when this program ends."""
+        if self.awake:
+            return
         reason = Reason(0, 1, "A command of the laptop agent")
         request = kernel.PowerCreateRequest(c.byref(reason))
         # 1: do not sleep. 3: keep running while the display is off, which laptops without the older kind of sleep need
         if not request or request == w.HANDLE(-1).value or not all([kernel.PowerSetRequest(request, kind) for kind in (1, 3)]):
             raise Failed("Windows did not allow keeping the laptop awake")
+        self.awake = True
 
 
 # ---------- when a command must end ----------
+class Watchdog(threading.Thread):
+    """Ends this program if a call to Windows never returns, because then nothing else would notice the lid or my mouse."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.turns = 0
+        self.start()
+
+    def run(self):
+        seen, same = -1, 0
+        while same < HANGS_SECONDS:  # counted in turns, not by the clock, so that sleep of the laptop does not look like hanging
+            time.sleep(1)
+            seen, same = self.turns, same + 1 if self.turns == seen else 0
+        os._exit(1)  # Windows then ends the script, and desktop puts the volume back
+
+
 def last_input():
     info = LastInput(8, 0)
     user32.GetLastInputInfo(c.byref(info))
@@ -287,7 +302,7 @@ def run(spec, off):
     problems, problems_script = os.pipe()
     lines, errors = queue.Queue(), [b""]
     with open(os.devnull, "rb") as nothing:
-        process = start(spec["python"], spec["code"], job, *(msvcrt.get_osfhandle(f) for f in (nothing.fileno(), out_script, problems_script)))
+        process = start(spec["code"], job, *(msvcrt.get_osfhandle(f) for f in (nothing.fileno(), out_script, problems_script)))
     try:
         os.close(out_script)
         os.close(problems_script)
@@ -296,7 +311,9 @@ def run(spec, off):
         for reader in readers:
             reader.start()
         began, seen, told = time.monotonic(), last_input(), False
+        watchdog = Watchdog()
         while True:
+            watchdog.turns += 1
             ended = kernel.WaitForSingleObject(process, 250) == 0
             if ended:
                 for reader in readers:
@@ -336,8 +353,8 @@ def main():
         try:
             compile(spec["check"], "command", "exec")
             return say(problem=None)
-        except (SyntaxError, ValueError) as error:
-            return say(problem=str(error))
+        except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
+            return say(problem=str(error) or type(error).__name__)
     if spec.get("restore"):
         return restore(spec["record"])
     off = threading.Event()

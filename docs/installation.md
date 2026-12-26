@@ -164,8 +164,9 @@ A command makes the laptop itself do something, such as staying awake with the d
 Lock the authenticator app itself with a fingerprint or PIN. Otherwise your unlocked phone holds both WhatsApp and the codes.
 
 - **What a script can do:** ask for `keep awake`, `display off`, `lock`, `volume` and closing an application. Nothing else exists, so another kind of command needs a change in `packages/desktop/src/command_helper.py`.
-- **What it cannot do:** write or delete any file, read your user profile, change Windows, start or end programs, type, see windows, or use the internet. It gets at most 10% of the processor and 256 MB of memory.
+- **What it cannot do:** write or delete any file, read your files or `C:\dev`, change Windows, start or end programs, type, see windows, or use the internet or a network. It runs in an app container without any rights, like the runner's jobs (`docs/decisions/0002-runner-isolation.md`). It gets at most 10% of the processor and 256 MB of memory.
 - **When a lasting command ends:** you send `&ai off`, use the mouse or keyboard, or close the lid. It also ends after 24 hours, and with `&ai stop` and `agent stop`.
+- **If `off` cannot arrive:** the command ends a minute after `desktop` loses `control`. If only the internet or WhatsApp is gone, it stays on until you use the laptop, close the lid, or 24 hours have passed.
 - **After a crash:** Windows ends the script and lets the laptop sleep again as soon as the program that watches it is gone. A changed volume is put back then, or when `desktop` next starts.
 - A command that reaches the laptop more than 10 minutes late is not run.
 
@@ -179,7 +180,7 @@ Lock the authenticator app itself with a fingerprint or PIN. Otherwise your unlo
 - `Windows`, `Program Files` and `ProgramData` are not closed to these accounts, because programs need them. The agent's own path checks refuse them.
 - `wla-bridge` can read `config.json`, so it knows your folder names and mail addresses, but it cannot open the files.
 
-- A script of a command can read files that every account on the laptop may read, such as those in `C:\dev`. It has no internet and can write nowhere, so it can only show you a short error text.
+- A script of a command can read what Windows opens to every app, such as `C:\Program Files`. It has no internet and can write nowhere, so it can only show you a short error text.
 
 ## Not tested yet
 
@@ -188,7 +189,7 @@ The accounts, the installation, the sign-ins, the start and the permission check
 1. Starting by itself after a restart of Windows or after hibernation, and starting again after a crash.
 2. The check that looks only at what changed: tested with the real scripts and stand-in accounts (`tests/security/permissions-update.test.ts`), not yet with the installed ones.
 3. `uninstall.ps1`.
-4. Commands on the real laptop: turning the display off without going to sleep, closing the lid, and the firewall rule `WLA-block-commands`.
+4. Commands on the real laptop: turning the display off without going to sleep, and closing the lid.
 
 ## Removing the M0 test
 

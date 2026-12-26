@@ -37,6 +37,9 @@ foreach ($rule in $firewallRules) {
     if (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -Name $rule; "Removed firewall rule $rule" }
 }
 
+# The container that scripts of commands ran in, registered for my own account
+if (Test-Path $python) { & $python -I -c "import ctypes; ctypes.WinDLL('userenv').DeleteAppContainerProfile(ctypes.c_wchar_p('WhatsAppLaptopAgent.command'))" }
+
 # 5. Programs
 foreach ($file in $command, $shortcut) { if (Test-Path $file) { Remove-Item $file } }
 if (Test-Path $program) {

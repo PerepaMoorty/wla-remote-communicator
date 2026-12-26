@@ -54,5 +54,5 @@ Save-State $defaultData ([Security.Principal.WindowsIdentity]::GetCurrent().User
 
 # 4. Show the result
 Get-LocalUser -Name $accountNames | Format-Table Name, Enabled, Description -AutoSize
-Get-NetFirewallRule -Name $firewallRules[0..1] | Format-Table DisplayName, Enabled, Direction, Action -AutoSize
+Get-NetFirewallRule -Name $firewallRules | Format-Table DisplayName, Enabled, Direction, Action -AutoSize
 'Accounts are ready. Next: install.ps1'

@@ -198,6 +198,69 @@ test("I am told why a command ended, also when desktop or control was restarted"
   assert.deepEqual(again.texts(), ["[Agent] keep-awake ended, because something went wrong: the laptop or a part of me was restarted."]);
 });
 
+test("off and stop also work when desktop cannot be reached at that moment", async (t) => {
+  const h = await withApp(t);
+  await h.add();
+  const ended = () => h.calls.filter(({ method }) => method === "endCommand").length;
+  h.answers.desktop.runningCommand = () => ({ name: "keep-awake" });
+  for (const text of ["off", "stop"]) {
+    if (text === "off") await h.say("keep awake");
+    const before = ended();
+    h.answers.desktop.endCommand = () => { throw new Error("The connection closed"); };
+    await h.say(text);
+    if (text === "off") assert.match(h.last(), /could not confirm that keep-awake is off/);
+    h.answers.desktop.endCommand = () => ({ ended: "keep-awake" });
+    await h.control.desktopBack();
+    assert.equal(ended(), before + 2, text);
+  }
+});
+
+test("a command that was done at once is not remembered as on", async (t) => {
+  const h = await withApp(t);
+  await h.add();
+  h.answers.desktop.startCommand = () => ({ started: true, on: false, message: "keep-awake is done." });
+  await h.say("keep awake");
+  assert.equal(h.last(), "[Agent] keep-awake is done.");
+  const sent = h.sent.length;
+  await h.control.desktopBack();
+  assert.equal(h.sent.length, sent);
+});
+
+test("a code sent in the wrong place or form is not saved, not passed on, and not counted as wrong", async (t) => {
+  const h = await withApp(t);
+  const code = h.code();
+  await h.say(code);
+  assert.match(h.last(), /only counts as a reply/);
+  const { result } = await h.propose();
+  await h.say(`code ${code}`, { replyTo: (await h.approval()).id });
+  assert.match(h.texts().at(-2)!, /only the 6 digits/);
+  assert.equal((await Promise.race([result, settle()])), undefined);
+  await h.say(code, { replyTo: (await h.approval()).id });
+  assert.equal((await result).approved, true);
+  const saved = JSON.stringify(["requests", "audit_log", "approvals", "notes", "outgoing"].map((table) => h.db.prepare(`SELECT * FROM ${table}`).all()));
+  assert.equal(saved.includes(code), false);
+});
+
+test("two proposals with one name: the second is shown again as a replacement", async (t) => {
+  const h = await withApp(t);
+  const first = await h.propose();
+  const one = await h.approval();
+  const second = await h.propose({ description: "Something else." });
+  await settle();
+  const two = await h.approval();
+  assert.notEqual(two.id, one.id);
+  await h.say(h.code(), { replyTo: one.id });
+  h.running.get(first.id)!.finish();
+  await settle();
+  h.time.now += MINUTE;
+  await h.say(h.code(), { replyTo: two.id });
+  for (let i = 0; i < 5; i++) await settle();
+  assert.match((await h.approval()).text!, /Replace the command: keep-awake/);
+  await h.say("no", { replyTo: (await h.approval()).id });
+  assert.equal((await second.result).approved, false);
+  assert.equal(h.control.commands.get("keep-awake")!.description, COMMAND.description);
+});
+
 test("stop also ends a command", async (t) => {
   const h = await withApp(t);
   await h.say("stop");

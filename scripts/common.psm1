@@ -14,7 +14,7 @@ $services = [ordered]@{                  # task name -> account and program
     'runner-net' = 'wla-run-net', 'runner', '--net'
     'desktop'    = 'owner', 'desktop'
 }
-$firewallRules = 'WLA-block-wla-run', 'WLA-block-home-network', 'WLA-block-commands'     # the last one is made by install.ps1
+$firewallRules = 'WLA-block-wla-run', 'WLA-block-home-network'
 $signInDenied = 'SeDenyInteractiveLogonRight', 'SeDenyNetworkLogonRight', 'SeDenyRemoteInteractiveLogonRight'
 $hiddenAccounts = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
 $defaultData = Join-Path $env:ProgramData 'WhatsAppLaptopAgent'

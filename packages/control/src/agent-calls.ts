@@ -274,9 +274,9 @@ export function agentCalls(control: Control, links: Links, gmail: Gmail, pattern
       const command = { name, description, lasting, code };
       const problem = control.commands.problem(command) ?? (await desktop().checkCommand({ code })).problem;
       if (problem) throw new ShownError(`The command was not accepted: ${problem}`);
-      const replaces = control.commands.exists(name);
+      let replaces = false;
       const answer = await control.approve(requestId, async () => ({
-        action: { kind: "command", ...command },
+        action: { kind: "command", ...command, replaces: (replaces = control.commands.exists(name)) },
         text: `${replaces ? "Replace" : "Add"} the command: ${name}\nWhat it should do: ${description}\nHow long: ${lasting ? "until you send off, use the laptop or close the lid" : "it runs once"}\nIts whole script:\n\`\`\`${code}\`\`\``,
       }), true);
       if (!answer.approved) return { ...answer, message: "Not approved. Nothing was saved." };
