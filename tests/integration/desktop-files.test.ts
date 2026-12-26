@@ -210,6 +210,12 @@ test("saves a new file only where nothing exists yet and only if it cannot run c
   for (const name of ["run.bat", "a.PS1", "a.exe.", "macro.docm", "nul.txt", "note.txt "]) assert.equal((await save(join(docs, name))).done, false, name);
   assert.match((await save(join(docs, "b.txt"), sha256("other"))).message, /not the one that was approved/);
   assert.equal(existsSync(join(docs, "b.txt")), false);
+
+  const again = join(docs, "c.txt");
+  writeFileSync(join(docs, `~wla-new-${sha256(again).slice(0, 16)}.tmp`), "ne"); // a crash during the copy
+  assert.equal((await save(again)).done, true);
+  assert.equal(read(again), "new");
+  assert.deepEqual(readdirSync(docs, { recursive: true }).filter((name) => String(name).includes("~wla")), []);
 });
 
 test("deletes only its own backups, and only after the backup period", async (t) => {

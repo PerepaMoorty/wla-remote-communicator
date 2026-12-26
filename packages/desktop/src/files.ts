@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { access, chmod, copyFile, open, rename, rm, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, link, open, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { hashFile, isInside, isRunnableType, pathRules, realPath, type Config, type DesktopHandlers, type Folders } from "@wla/shared";
+import { hashFile, isInside, isRunnableType, pathRules, realPath, sha256, type Config, type DesktopHandlers, type Folders } from "@wla/shared";
 import type { AsyncDesktop } from "./windows.ts";
 
 /** One change to one file, saved as <id>.json beside the backup "<id> <file name>". */
@@ -183,8 +183,18 @@ export function fileHandlers(config: Config, folders: Pick<Folders, "root" | "jo
       if (/[. ]$|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(name)) throw new Refused("Windows does not allow that file name.");
       if (existsSync(target)) throw new Refused(`${name} already exists, so I saved nothing.`);
       mkdirSync(dirname(target), { recursive: true });
-      // shortcut: a crash during this copy can leave an incomplete new file, rename a finished copy if that happens
-      await checkedCopy(source, target, p.sha256, "The file is not the one that was approved, so I saved nothing.");
+      // The finished copy gets its real name in one step, so a crash never leaves an incomplete file under that name
+      const temp = join(dirname(target), `~wla-new-${sha256(target).slice(0, 16)}.tmp`);
+      rmSync(temp, { force: true }); // from an earlier crash
+      await checkedCopy(source, temp, p.sha256, "The file is not the one that was approved, so I saved nothing.");
+      try {
+        await link(temp, target).catch(async (error: NodeJS.ErrnoException) => { // fails if the name was taken meanwhile
+          if (error.code === "EEXIST" || existsSync(target)) throw new Refused(`${name} already exists, so I saved nothing.`);
+          await rename(temp, target); // a USB drive may not know links
+        });
+      } finally {
+        await rm(temp, { force: true });
+      }
       return { done: true, message: `Saved ${name}.`, path: target };
     }, { path: null }),
 
