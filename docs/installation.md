@@ -154,7 +154,8 @@ Send yourself on WhatsApp:
 | Remove everything | `.\scripts\uninstall.ps1`. It asks before it deletes the data |
 
 - The parts start with Windows, even when nobody is signed in. Only `desktop` needs you to be signed in.
-- The permissions are set and proved again at every start and every day at 12:00. Until that check has passed, requests wait in the queue. With many files it takes some minutes.
+- The permissions are set and proved again at every start and every 15 minutes. Mostly only what changed since the last proof is looked at, which takes seconds. Everything is looked at once a day, after a change of the configuration, and when Windows no longer knows all changes since the last proof.
+- Windows keeps only the latest changes, 32 MB by default. After a long time without the agent, the first start therefore looks at everything.
 - **Never reset the password of a `wla-*` account.** Its stored sign-ins would be lost.
 - After `uninstall.ps1`, the stored sign-ins are useless even if you keep the data folder. Delete the folder before installing again, unless you need the log.
 

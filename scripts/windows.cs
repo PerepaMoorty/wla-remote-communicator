@@ -1,8 +1,10 @@
 // Windows functions that PowerShell has no command for. Loaded by common.psm1.
-//   Rules    walks folders and says how each item must be protected; Fix corrects one item, Prove tests them all
+//   Rules    walks folders and says how each item must be protected; Fix corrects the items, Prove tests them
+//   Changes  what was created, moved or given other permissions since an earlier moment, from the journal that Windows keeps
 //   Native   opens items, signs in as an account, and gives or removes logon rights
 // Written for the C# 5 compiler that comes with Windows.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
@@ -13,7 +15,6 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 namespace Wla
@@ -37,6 +38,9 @@ namespace Wla
         public bool Top;                      // the rules change here, so this item needs its own entries
         internal Item Parent;
         internal HashSet<string> OnDisk;      // our accounts' entries, as they are now
+        internal bool ReadOnly;
+        internal string Kind;                 // its permissions, as text: items of the same kind are treated the same by Windows
+        internal List<Item> Inside;           // the only items to handle in this folder; null means all of them
     }
 
     public sealed class Rules
@@ -66,64 +70,151 @@ namespace Wla
             return readable.Contains(path) ? Zone.Readable : outer;
         }
 
-        /// <summary>Each folder and everything in it. A folder is listed only after the caller has handled it.</summary>
-        public IEnumerable<Item> Walk(string[] folders)
+        /// <summary>Where to begin for each folder and everything in it.</summary>
+        public Item[] Start(string[] folders)
         {
             // Some of my folders are closed even to SYSTEM, which runs the daily check. Backup programs reach them in the same way
             Native.Enable("SeBackupPrivilege", "SeRestorePrivilege");
-            foreach (string folder in folders)
+            return folders.Select(folder =>
             {
                 var zone = Zone.Closed;
                 for (string part = folder; part != null; part = Path.GetDirectoryName(part))
                     if (ZoneOf(part, Zone.Closed) == Zone.Secured) zone = Zone.Secured;
-                var waiting = new Stack<Item>();
-                waiting.Push(new Item { Path = folder, Folder = Native.IsFolder(folder), Zone = ZoneOf(folder, zone), Top = true });
-                while (waiting.Count > 0)
-                {
-                    Item item = waiting.Pop();
-                    yield return item;
-                    if (!item.Folder) continue;
-                    foreach (var child in List(item.Path))
-                    {
-                        if (Skip.Contains(child.Path)) continue;
-                        child.Parent = item;
-                        child.Zone = ZoneOf(child.Path, item.Zone);
-                        child.Top = child.Zone != item.Zone;
-                        waiting.Push(child);
-                    }
-                }
-            }
+                return new Item { Path = folder, Folder = Native.IsFolder(folder), Zone = ZoneOf(folder, zone), Top = true };
+            }).ToArray();
         }
 
-        List<Item> List(string folder)
+        /// <summary>The same, but only for what changed and the folders above it.</summary>
+        public Item[] Start(string[] folders, Changes changes)
+        {
+            Item[] top = Start(folders);
+            var known = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
+            foreach (Item item in top) { item.Inside = new List<Item>(); known[item.Path] = item; }
+            foreach (var change in changes.Paths)
+            {
+                Item item = Place(change.Key, known);
+                if (item != null && change.Value) item.Inside = null;    // moved: everything inside kept its old permissions
+            }
+            return top;
+        }
+
+        Item Place(string path, Dictionary<string, Item> known)
+        {
+            Item item;
+            if (path == null) return null;
+            if (known.TryGetValue(path, out item)) return item;
+            known[path] = null;                                          // not in these folders, gone, or a link
+            if (Skip.Contains(path)) return null;
+            Item parent = Place(Path.GetDirectoryName(path), known);
+            if (parent == null) return null;
+            Native.Found? found;
+            try { found = Native.Find(path); }
+            catch (Win32Exception error) { NotListed(parent.Path, error); return null; }
+            if (found == null || !Wanted(found.Value, parent.Path)) return null;
+            item = Child(parent, found.Value);
+            item.Inside = new List<Item>();
+            if (parent.Inside != null) parent.Inside.Add(item);          // otherwise all of the parent is handled already
+            return known[path] = item;
+        }
+
+        /// <summary>Hands each item to `handle`, on several threads. A folder's contents follow only after the folder itself.</summary>
+        void Each(Item[] top, Action<Item> handle)
+        {
+            var waiting = new Stack<Item>(top);
+            int busy = 0;
+            Exception failed = null;
+            ThreadStart work = () =>
+            {
+                while (true)
+                {
+                    Item item;
+                    lock (waiting)
+                    {
+                        while (waiting.Count == 0 && busy > 0 && failed == null) Monitor.Wait(waiting);
+                        if (waiting.Count == 0 || failed != null) return;
+                        item = waiting.Pop();
+                        busy++;
+                    }
+                    var folders = new List<Item>();
+                    try
+                    {
+                        if (item.Parent == null || item.Folder) handle(item);
+                        if (item.Folder)
+                            foreach (Item child in item.Inside ?? List(item))
+                                if (child.Folder) folders.Add(child); else handle(child);
+                    }
+                    catch (Exception error) { failed = error; }
+                    lock (waiting)
+                    {
+                        foreach (Item folder in folders) waiting.Push(folder);
+                        busy--;
+                        Monitor.PulseAll(waiting);
+                    }
+                }
+            };
+            var threads = Enumerable.Range(0, Threads).Select(n => new Thread(work)).ToList();
+            threads.ForEach(thread => thread.Start());
+            threads.ForEach(thread => thread.Join());
+            if (failed != null) throw new InvalidOperationException(failed.Message, failed);
+        }
+        public static int Threads = Math.Max(1, Environment.ProcessorCount / 2);
+
+        List<Item> List(Item folder)
         {
             var found = new List<Item>();
-            string start = folder.TrimEnd('\\') + "\\";
             try
             {
-                foreach (var entry in Native.List(start))
+                foreach (var entry in Native.List(folder.Path.TrimEnd('\\') + "\\"))
                 {
-                    // Links are left out: Windows checks the permissions of what a link points to, not of the link
-                    if ((entry.Attributes & 0x400) != 0 && (entry.ReparseTag & 0x20000000) != 0) continue;
-                    // Windows keeps both of these closed to ordinary accounts itself
-                    if (start.Length == 3 && (entry.Name == "System Volume Information" || entry.Name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase))) continue;
-                    found.Add(new Item { Path = start + entry.Name, Folder = (entry.Attributes & 0x10) != 0 });
+                    if (!Wanted(entry, folder.Path)) continue;
+                    Item child = Child(folder, entry);
+                    if (!Skip.Contains(child.Path)) found.Add(child);
                 }
             }
-            catch (Win32Exception error)
-            {
-                if (error.NativeErrorCode == 32) Locked.Add(folder);
-                else if (error.NativeErrorCode != 2 && error.NativeErrorCode != 3) Problems.Add(folder + ": " + error.Message);
-            }
+            catch (Win32Exception error) { NotListed(folder.Path, error); }
             return found;
         }
 
-        /// <summary>Corrects one item. Returns true if it was changed, or would be with `whatIf`.</summary>
-        public bool Fix(Item item, bool whatIf)
+        void NotListed(string folder, Win32Exception error)
+        {
+            if (error.NativeErrorCode == 32) lock (Locked) { if (!Locked.Contains(folder)) Locked.Add(folder); }
+            else if (error.NativeErrorCode != 2 && error.NativeErrorCode != 3) lock (Problems) Problems.Add(folder + ": " + error.Message);
+        }
+
+        static bool Wanted(Native.Found entry, string folder)
+        {
+            // Links are left out: Windows checks the permissions of what a link points to, not of the link
+            if ((entry.Attributes & 0x400) != 0 && (entry.ReparseTag & 0x20000000) != 0) return false;
+            // Windows keeps both of these closed to ordinary accounts itself
+            return folder.Length != 3 || (entry.Name != "System Volume Information" && !entry.Name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase));
+        }
+
+        Item Child(Item parent, Native.Found entry)
+        {
+            var child = new Item { Path = parent.Path.TrimEnd('\\') + "\\" + entry.Name, Folder = (entry.Attributes & 0x10) != 0, ReadOnly = (entry.Attributes & 1) != 0, Parent = parent };
+            child.Zone = ZoneOf(child.Path, parent.Zone);
+            child.Top = child.Zone != parent.Zone;
+            return child;
+        }
+
+        /// <summary>Corrects all items. Returns those that were changed, or would be with `whatIf`.</summary>
+        public List<Item> Fix(Item[] top, bool whatIf)
+        {
+            var changed = new List<Item>();
+            Each(top, item => { if (Fix(item, whatIf)) lock (changed) changed.Add(item); });
+            return changed;
+        }
+
+        readonly ConcurrentDictionary<Tuple<string, HashSet<string>, Zone, bool>, HashSet<string>> right = new ConcurrentDictionary<Tuple<string, HashSet<string>, Zone, bool>, HashSet<string>>();
+        bool Fix(Item item, bool whatIf)
         {
             try
             {
-                RawSecurityDescriptor now = Native.ReadPermissions(item.Path);
+                byte[] bytes = Native.ReadDescriptor(item.Path, 4);
+                // Most items look exactly like one that was right already, in a folder like that one
+                var same = Tuple.Create(Convert.ToBase64String(bytes), item.Parent == null ? null : item.Parent.OnDisk, item.Zone, item.Top);
+                if (right.TryGetValue(same, out item.OnDisk)) return false;
+                var now = new RawSecurityDescriptor(bytes, 0);
                 var aces = now.DiscretionaryAcl == null ? new List<GenericAce>() : now.DiscretionaryAcl.Cast<GenericAce>().ToList();
                 var own = aces.OfType<CommonAce>().Where(ace => accounts.Contains(ace.SecurityIdentifier)).ToList();
                 bool noInheritance = (now.ControlFlags & ControlFlags.DiscretionaryAclProtected) != 0;
@@ -145,11 +236,12 @@ namespace Wla
                     own = Native.ReadPermissions(item.Path).DiscretionaryAcl.OfType<CommonAce>().Where(ace => accounts.Contains(ace.SecurityIdentifier)).ToList();
                 }
                 item.OnDisk = Text(own);
+                if (!change) item.OnDisk = right.GetOrAdd(same, item.OnDisk);
                 return change;
             }
             catch (Win32Exception error)
             {
-                if (error.NativeErrorCode != 2 && error.NativeErrorCode != 3) Problems.Add(item.Path + ": " + error.Message);
+                if (error.NativeErrorCode != 2 && error.NativeErrorCode != 3) lock (Problems) Problems.Add(item.Path + ": " + error.Message);
                 return false;
             }
         }
@@ -183,37 +275,141 @@ namespace Wla
             return result;
         }
 
-        /// <summary>Opens every item as every account. Returns how many tries were made, and adds those that wrongly worked to `opened`.</summary>
-        public long Prove(IEnumerable<Item> items, Dictionary<string, IntPtr> signedIn, List<string> opened)
+        /// <summary>
+        /// Finds out for every item what every account may do with it, and adds the items that are wrongly open to `opened`.
+        /// Windows decides that from the permissions alone, so of all items with exactly the same ones only the first few are really opened.
+        /// </summary>
+        public long Prove(Item[] top, Dictionary<string, IntPtr> signedIn, List<string> opened)
         {
             var forbidden = new Dictionary<Zone, KeyValuePair<IntPtr, int>[]>();
             foreach (var zone in Entries)
                 forbidden[zone.Key] = signedIn.Select(account => new KeyValuePair<IntPtr, int>(account.Value,
                     zone.Value.Where(entry => entry.Deny && entry.Account.Value == account.Key).Aggregate(0, (all, entry) => all | entry.Mask))).ToArray();
+            var results = new ConcurrentDictionary<Tuple<string, string, IntPtr>, Result>();
             long tries = 0;
-            Parallel.ForEach(items, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, item =>
+            Each(top, item =>
             {
+                item.Kind = KindOf(item);
                 foreach (var account in forbidden[item.Zone])
                 {
                     if (account.Value == 0) continue;
                     Interlocked.Increment(ref tries);
                     // Seeing that a file exists comes with being able to list its folder, so 0x100080 (attributes, wait) does not count
-                    if ((Native.RightsAs(account.Key, item.Path) & account.Value & ~0x100080) != 0) lock (opened) opened.Add(item.Path);
+                    if ((Rights(item, account.Key, results) & account.Value & ~0x100080) != 0) lock (opened) opened.Add(item.Path);
                 }
             });
             // What is inside a locked folder is unknown. That is accepted only where no account gets into the folder itself
-            foreach (string folder in Locked.Where(folder => signedIn.Values.Any(token => (Native.RightsAs(token, folder) & ~0x100080) != 0)).ToList())
+            foreach (string folder in Locked.Where(folder => signedIn.Values.Any(token => Native.RightsAs(token, folder) != Native.Gone && (Native.RightsAs(token, folder) & ~0x100080) != 0)).ToList())
             {
                 Locked.Remove(folder);
                 Problems.Add(folder + ": locked by another program");
             }
             return tries;
         }
+
+        const int Samples = 3;
+        sealed class Result { public int Rights, Seen; }
+        public long Opens;                    // how often an item was really opened
+
+        // The folder counts too, because it can allow deleting what is in it. So does "read-only", which hides the right to write.
+        int Rights(Item item, IntPtr account, ConcurrentDictionary<Tuple<string, string, IntPtr>, Result> results)
+        {
+            Result result = item.Kind == null || item.Parent == null || item.Parent.Kind == null ? null
+                : results.GetOrAdd(Tuple.Create(item.Kind, item.Parent.Kind, account), key => new Result());
+            if (result != null) lock (result) if (result.Seen >= Samples) return result.Rights;
+            Interlocked.Increment(ref Opens);
+            int rights = Native.RightsAs(account, item.Path);
+            if (rights == Native.Gone) return 0;
+            // "Everything" can also mean "not proven closed", and permissions can change meanwhile. Neither says anything about other items
+            if (result != null && rights != Native.Everything && KindOf(item) == item.Kind) lock (result) { result.Rights |= rights; result.Seen++; }
+            return rights;
+        }
+
+        readonly ConcurrentDictionary<string, string> kinds = new ConcurrentDictionary<string, string>();
+        string KindOf(Item item)
+        {
+            try
+            {
+                string kind = (item.Folder ? "folder " : "file ") + (item.ReadOnly ? "read-only " : "") + Convert.ToBase64String(Native.ReadDescriptor(item.Path, 0x77));
+                return kinds.GetOrAdd(kind, kind);                       // one copy of each text, instead of one for every item
+            }
+            catch (Win32Exception) { return null; }                      // unknown, so it is always really opened
+        }
+    }
+
+    /// <summary>
+    /// What was created, moved, linked or given other permissions since `Read` was called with an earlier position.
+    /// Windows notes all of this itself for each drive, but only keeps the latest part.
+    /// </summary>
+    public sealed class Changes
+    {
+        // Created, permissions changed, moved or renamed (new name), another name for the same file, turned into a link or back
+        const uint Created = 0x100, Permissions = 0x800, Moved = 0x2000, Named = 0x10000, Link = 0x100000;
+        /// <summary>Each changed item, and whether everything inside it must be handled too.</summary>
+        public readonly Dictionary<string, bool> Paths = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>For each drive, the position up to which `Read` has read.</summary>
+        public readonly Dictionary<string, string> Next = new Dictionary<string, string>();
+
+        /// <summary>The current position in the journal of a drive such as "C:", as "journal:position".</summary>
+        public static string Position(string drive)
+        {
+            using (var volume = Native.OpenVolume(drive)) { var now = Native.Journal(volume); return now[0] + ":" + now[2]; }
+        }
+
+        /// <summary>Adds what changed on a drive since `position`. False if the journal does not reach back that far.</summary>
+        public bool Read(string drive, string position)
+        {
+            using (var volume = Native.OpenVolume(drive))
+            {
+                long[] now = Native.Journal(volume);                     // its number, the oldest position and the next one
+                Next[drive] = now[0] + ":" + now[2];
+                var parts = position.Split(':');
+                long from = long.Parse(parts[1]);
+                if (long.Parse(parts[0]) != now[0] || from < now[1] || from > now[2]) return false;
+                var changed = new Dictionary<long, Dictionary<string, bool>>();
+                var bytes = new byte[1 << 20];
+                while (from < now[2])
+                {
+                    int size = Native.ReadJournal(volume, now[0], from, Created | Permissions | Moved | Named | Link, bytes);
+                    if (size < 0) return false;                          // overwritten while it was being read
+                    long next = BitConverter.ToInt64(bytes, 0);
+                    if (next <= from) break;
+                    from = next;
+                    for (int at = 8; at < size; at += BitConverter.ToInt32(bytes, at))
+                    {
+                        long parent = BitConverter.ToInt64(bytes, at + 16);
+                        uint reason = BitConverter.ToUInt32(bytes, at + 40);
+                        bool folder = (BitConverter.ToUInt32(bytes, at + 52) & 0x10) != 0;
+                        string name = Encoding.Unicode.GetString(bytes, at + BitConverter.ToUInt16(bytes, at + 58), BitConverter.ToUInt16(bytes, at + 56));
+                        Dictionary<string, bool> names;
+                        if (!changed.TryGetValue(parent, out names)) changed[parent] = names = new Dictionary<string, bool>();
+                        bool before;
+                        names.TryGetValue(name, out before);
+                        names[name] = before || (folder && (reason & (Permissions | Moved | Link)) != 0);
+                    }
+                }
+                foreach (var folder in changed)
+                {
+                    string path = Native.PathOf(volume, folder.Key);     // where that folder is now
+                    if (path == null) continue;                          // deleted, with everything in it
+                    foreach (var name in folder.Value)
+                    {
+                        string full = path.TrimEnd('\\') + "\\" + name.Key;
+                        bool before;
+                        Paths.TryGetValue(full, out before);
+                        Paths[full] = before || name.Value;
+                    }
+                }
+                return true;
+            }
+        }
     }
 
     public static class Native
     {
-        const int ReadPermission = 0x20000, WritePermission = 0x40000, MaximumAllowed = 0x02000000, Everything = 0x1F01FF;
+        const int ReadPermission = 0x20000, WritePermission = 0x40000, MaximumAllowed = 0x02000000;
+        internal const int Everything = 0x1F01FF, Gone = -1;
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
         public struct Found
@@ -322,19 +518,34 @@ namespace Wla
             finally { FindClose(handle); }
         }
 
-        public static RawSecurityDescriptor ReadPermissions(string path)
+        /// <summary>One item, or null if it does not exist.</summary>
+        internal static Found? Find(string path)
+        {
+            Found found;
+            IntPtr handle = FindFirstFileExW(Long(path), 1, out found, 0, IntPtr.Zero, 0);
+            if (handle != new IntPtr(-1)) { FindClose(handle); return found; }
+            int error = Marshal.GetLastWin32Error();
+            if (error == 2 || error == 3) return null;
+            throw new Win32Exception(error);
+        }
+
+        public static RawSecurityDescriptor ReadPermissions(string path) { return new RawSecurityDescriptor(ReadDescriptor(path, 4), 0); }
+
+        // parts: 4 is the list of entries; 0x77 is everything that decides about access, such as the owner
+        internal static byte[] ReadDescriptor(string path, int parts)
         {
             using (var handle = Open(path, ReadPermission))
             {
                 if (handle.IsInvalid) throw new Win32Exception();
                 int size;
                 var bytes = new byte[1024];
-                while (!GetKernelObjectSecurity(handle, 4, bytes, bytes.Length, out size))
+                while (!GetKernelObjectSecurity(handle, parts, bytes, bytes.Length, out size))
                 {
                     if (Marshal.GetLastWin32Error() != 122) throw new Win32Exception(); // 122: needs more room
                     bytes = new byte[size];
                 }
-                return new RawSecurityDescriptor(bytes, 0);
+                Array.Resize(ref bytes, size);
+                return bytes;
             }
         }
 
@@ -372,10 +583,65 @@ namespace Wla
             if (error == 5) return 0;                                                     // access denied
             if (error == 2 || error == 3)
             {
-                if (GetFileAttributesW(Long(path)) == -1) return 0;                       // deleted meanwhile
+                if (GetFileAttributesW(Long(path)) == -1) return Gone;                    // deleted meanwhile
                 if (again > 0) { Thread.Sleep(5); return RightsAs(token, path, again - 1); } // a program was just replacing it
             }
             return Everything;                                                            // not proven closed, so it counts as open
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct FileId { public int Size, Type; public long Id, High; }
+        [DllImport("kernel32", SetLastError = true)]
+        static extern bool DeviceIoControl(SafeFileHandle volume, int code, byte[] input, int inputSize, byte[] output, int outputSize, out int size, IntPtr wait);
+        [DllImport("kernel32", SetLastError = true)]
+        static extern SafeFileHandle OpenFileById(SafeFileHandle volume, ref FileId id, int access, int share, IntPtr security, int flags);
+
+        internal static SafeFileHandle OpenVolume(string drive)
+        {
+            var volume = CreateFileW("\\\\.\\" + drive, unchecked((int)0x80000000), 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (volume.IsInvalid) throw new Win32Exception();
+            return volume;
+        }
+
+        /// <summary>The number of the drive's journal, its oldest position and its next one.</summary>
+        internal static long[] Journal(SafeFileHandle volume)
+        {
+            int size;
+            var data = new byte[80];
+            if (!DeviceIoControl(volume, 0x900F4, null, 0, data, data.Length, out size, IntPtr.Zero)) throw new Win32Exception();
+            return new[] { BitConverter.ToInt64(data, 0), BitConverter.ToInt64(data, 8), BitConverter.ToInt64(data, 16) };
+        }
+
+        /// <summary>Fills `output` with the next position and the records before it. -1 if that part no longer exists.</summary>
+        internal static int ReadJournal(SafeFileHandle volume, long journal, long from, uint reasons, byte[] output)
+        {
+            int size;
+            var input = new byte[40];
+            BitConverter.GetBytes(from).CopyTo(input, 0);
+            BitConverter.GetBytes(reasons).CopyTo(input, 8);
+            BitConverter.GetBytes(journal).CopyTo(input, 32);
+            if (DeviceIoControl(volume, 0x900BB, input, input.Length, output, output.Length, out size, IntPtr.Zero)) return size;
+            int error = Marshal.GetLastWin32Error();
+            if (error == 1181 || error == 1178 || error == 1179) return -1;       // overwritten, being deleted, or switched off
+            throw new Win32Exception(error);
+        }
+
+        /// <summary>Where the folder with this number is now, or null if it was deleted.</summary>
+        internal static string PathOf(SafeFileHandle volume, long id)
+        {
+            var wanted = new FileId { Size = 24, Id = id };
+            using (var handle = OpenFileById(volume, ref wanted, 0, 7, IntPtr.Zero, 0x02200000))
+            {
+                if (handle.IsInvalid)
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    if (error == 87 || error == 2 || error == 3) return null;
+                    throw new Win32Exception(error);
+                }
+                var text = new StringBuilder(32768);
+                if (GetFinalPathNameByHandleW(handle, text, text.Capacity, 0) == 0) throw new Win32Exception();
+                return text.ToString().Substring(4);
+            }
         }
 
         public static IntPtr SignIn(string account, System.Security.SecureString password)

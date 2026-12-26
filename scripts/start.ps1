@@ -10,15 +10,20 @@ if ($found.Count -le $services.Count) { throw 'The tasks are not installed. Run 
 $config = Read-Config $defaultData               # stops here if the configuration is wrong
 foreach ($path in @($config.allowedRoots) + @($config.securedPaths)) { if (-not (Test-Path -LiteralPath $path)) { Write-Warning "In the configuration, but not found: $path" } }
 
-'Setting and checking permissions. The first time this can take many minutes.'
+'Setting and checking permissions. The first time this can take some minutes.'
+$began = [DateTime]::UtcNow
+$result = Join-Path $defaultData 'control\permissions-ok.json'
 Enable-ScheduledTask -TaskPath $tasks -TaskName 'permissions' | Out-Null
 Start-ScheduledTask -TaskPath $tasks -TaskName 'permissions'
-do { Start-Sleep -Seconds 2 } while ((Get-ScheduledTask -TaskPath $tasks -TaskName 'permissions').State -in 'Running', 'Queued')
+# The task may go on after the result, to check everything once a day
+do {
+    Start-Sleep -Milliseconds 200
+    $check = try { Get-Content $result -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }      # not there yet, or just being written
+    $new = $check -and ([DateTime]$check.checkedAt).ToUniversalTime() -ge $began
+} while (-not $new -and (Get-ScheduledTask -TaskPath $tasks -TaskName 'permissions').State -in 'Running', 'Queued')
 
-# Both scripts remove an old result before they begin, so this can only be from the run above
-$result = Join-Path $defaultData 'control\permissions-ok.json'
-if (-not (Test-Path $result)) { throw 'The check did not finish. Run apply-permissions.ps1 and then check-permissions.ps1 to see why.' }
-$check = Get-Content $result -Raw | ConvertFrom-Json
+if (-not $new) { $check = try { Get-Content $result -Raw | ConvertFrom-Json } catch { $null } }      # written just before the task ended
+if (-not $check -or ([DateTime]$check.checkedAt).ToUniversalTime() -lt $began) { throw 'The check did not finish. Run apply-permissions.ps1 and then check-permissions.ps1 to see why.' }
 if ($check.ok -ne $true) { throw "$($check.opened) items can be opened that should be closed, and $($check.unchecked) could not be checked. Run check-permissions.ps1 to see which." }
 "Permissions are right ($($check.tries) tries, nothing opened that should be closed)."
 if ($check.locked) { "Note: $($check.locked) folders were locked by another program, so their contents were not checked. The folders themselves are closed." }

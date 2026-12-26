@@ -10,10 +10,11 @@ Safe to repeat. It also runs at start-up and daily, because a file moved within 
 
   -WhatIf   shows the changes without making them
   -Remove   takes away every entry this script added (used by uninstall.ps1)
+  -Changes, -Print, -Keep   from update-permissions.ps1: handle only these changes, if the rules are still the same; keep the last result
 The other parameters are for tests.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([switch]$Remove, [string]$Data, [string]$OwnerProfile, [string[]]$Closed)
+param([switch]$Remove, $Changes, [string]$Print, [switch]$Keep, [string]$Data, [string]$OwnerProfile, [string[]]$Closed)
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\common.psm1" -Force
 
@@ -27,20 +28,20 @@ if (-not $PSBoundParameters.ContainsKey('Closed')) { $Closed = @(Get-OpenFolder)
 
 # The last check says nothing about what is changed now, so control must wait for the next one
 $result = Join-Path $Data 'control\permissions-ok.json'
-if ((Test-Path $result) -and -not $WhatIfPreference) { Remove-Item $result }
+if ((Test-Path $result) -and -not ($WhatIfPreference -or $Changes -or $Keep)) { Remove-Item $result }
 
 # Remember which folders were changed, so that a folder taken out of the configuration is cleaned up
 $record = Join-Path $Data 'setup\changed-folders.txt'
 $before = @(if (Test-Path $record) { Get-Content $record -Encoding utf8 })
 $now = if ($Remove) { [pscustomobject]@{ Folders = @(); Rules = $null; Missing = @() } } else { Get-FileRule (Read-Config $Data) $state $OwnerProfile $Closed }
+if ($Changes -and (Get-Print $now) -ne $Print) { throw 'The rules changed since the last proof.' }
 foreach ($path in $now.Missing) { Write-Warning "In the configuration, but not found: $path" }
 if (-not $WhatIfPreference) { @($before + $now.Folders | Sort-Object -Unique) | Set-Content $record -Encoding utf8 }
 
 $script:changed = 0
 $script:problems = @()
 function Update-Tree($Rules, [string[]]$Folders) {
-    foreach ($item in $Rules.Walk($Folders)) {
-        if (-not $Rules.Fix($item, $WhatIfPreference)) { continue }
+    foreach ($item in $Rules.Fix((Get-Start $Rules $Folders $Changes), $WhatIfPreference)) {
         $script:changed++
         $what = if ($Remove -or -not $now.Rules -or $Rules -ne $now.Rules) { 'remove entries' } elseif ($item.Zone -eq 'Readable') { 'read only for wla-agent' } else { 'close to all wla-* accounts' }
         if ($PSCmdlet.ShouldProcess($item.Path, $what)) { "${what}: $($item.Path)" }

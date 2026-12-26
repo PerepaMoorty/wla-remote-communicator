@@ -84,14 +84,12 @@ foreach ($name in $services.Keys) {
         Register-ScheduledTask @task -User "$env:COMPUTERNAME\$account" -Password $password -RunLevel Limited | Out-Null
     }
 }
-# Sets the permissions again and then proves them, at every start and once a day. SYSTEM can reach every file.
+# Sets and proves the permissions at every start and every 15 minutes, mostly only for what changed. SYSTEM can reach every file.
 # Priority 5 is normal. The default, 7, makes it wait for every other program, while requests wait for it.
 $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-$steps = foreach ($script in 'apply-permissions', 'check-permissions') {
-    New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File `"$program\scripts\$script.ps1`""
-}
-Register-ScheduledTask -TaskName 'permissions' -TaskPath $tasks -Force -Action $steps -User 'SYSTEM' -RunLevel Highest `
-    -Trigger (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Daily -At '12:00') `
+$step = New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File `"$program\scripts\update-permissions.ps1`""
+Register-ScheduledTask -TaskName 'permissions' -TaskPath $tasks -Force -Action $step -User 'SYSTEM' -RunLevel Highest `
+    -Trigger (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)) `
     -Settings (New-ScheduledTaskSettingsSet @settings -Priority 5 -ExecutionTimeLimit (New-TimeSpan -Hours 3) -Disable) | Out-Null
 
 # Tells me that the laptop is up. Windows logs event 27 at every start, also after hibernation, which is not a "start-up" for the other trigger.

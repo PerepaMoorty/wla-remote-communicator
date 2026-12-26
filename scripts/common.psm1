@@ -175,10 +175,20 @@ function Get-OpenFolder {
     }
 }
 
+# Where the rules begin: everything in the folders, or only what changed
+function Get-Start($Rules, [string[]]$Folders, $Changes) { if ($Changes) { $Rules.Start($Folders, $Changes) } else { $Rules.Start($Folders) } }
+
+# Says whether an earlier proof was made with the same rules: the same folders, accounts, configuration and code
+function Get-Print($Mine) {
+    $code = foreach ($file in 'common.psm1', 'windows.cs', 'apply-permissions.ps1', 'check-permissions.ps1') { (Get-FileHash "$PSScriptRoot\$file").Hash }
+    $text = ConvertTo-Json @($Mine.Folders, $Mine.Given, $Mine.Missing, $PSScriptRoot, $code) -Depth 5
+    [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($text)))
+}
+
 function Test-Inside([string]$Path, [string]$Folder) { ($Path.TrimEnd('\') + '\').StartsWith($Folder.TrimEnd('\') + '\', 'OrdinalIgnoreCase') }
 
 # The rules for my files, as used by both apply-permissions.ps1 and check-permissions.ps1.
-#   .Folders: where to start walking   .Rules: see windows.cs   .Missing: configured, but not there
+#   .Folders: where to start walking   .Rules: see windows.cs   .Missing: configured, but not there   .Given: what the rules were made from
 function Get-FileRule($Config, $State, [string]$OwnerProfile, [string[]]$Closed) {
     $missing = @()
     $real = @{ readable = @(); secured = @() }
@@ -210,7 +220,7 @@ function Get-FileRule($Config, $State, [string]$OwnerProfile, [string[]]$Closed)
     })
     $all = @($real.readable + $real.secured + $Closed | Sort-Object -Unique)
     $folders = @($all | Where-Object { $inner = $_; -not ($all | Where-Object { $_ -ne $inner -and (Test-Inside $inner $_) }) })
-    [pscustomobject]@{ Folders = $folders; Rules = $rules; Missing = $missing }
+    [pscustomobject]@{ Folders = $folders; Rules = $rules; Missing = $missing; Given = @($real.readable, $real.secured, @($Config.securedPatterns), $sids) }
 }
 
 Export-ModuleMember -Function * -Variable note, program, node, python, tasks, services, firewallRules, signInDenied, hiddenAccounts, defaultData, command, shortcut, accountNames, grants, writing, everything

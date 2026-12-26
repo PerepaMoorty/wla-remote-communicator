@@ -19,10 +19,12 @@ function powershell(file: string, ...args: string[]) {
   return { status: run.status, text: run.stdout + run.stderr, output: run.stdout };
 }
 
+const administrator = spawnSync("net.exe", ["session"]).status === 0;
+
 test("every script can be read by Windows PowerShell", () => {
   const code = `$n=0; Get-ChildItem '${SCRIPTS}\\*.ps*1' | % { $n++; $e=$null; [void][Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$null,[ref]$e); $e | % { $_.Extent.File + ': ' + $_.Message } }; "$n files"`;
   const run = spawnSync("powershell.exe", ["-NoProfile", "-Command", code], { encoding: "utf8" });
-  assert.equal(run.stdout.trim(), "9 files");
+  assert.equal(run.stdout.trim(), "11 files");
 });
 
 test("a preview names the same open folders as the real run", () => {
@@ -34,7 +36,8 @@ test("a preview names the same open folders as the real run", () => {
   assert.equal(list("$true"), list("$false"));
 });
 
-test("the check finds an open file, but not a closed file that is just being replaced", (t) => {
+// For an administrator, Start switches on the backup right in the same sign-in that is the stand-in here, and that opens files
+test("the check finds an open file, but not a closed file that is just being replaced", { skip: administrator ? "NOT TESTED: run this in an ordinary window" : false }, (t) => {
   const folder = testFolder(t);
   // Run as me: the files in this folder are closed to my own account, except open.txt
   const run = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `
@@ -55,7 +58,7 @@ test("the check finds an open file, but not a closed file that is just being rep
     $rules.Entries['Closed'] = [Wla.Entry[]]@(New-Object Wla.Entry $sid.Value, $true, 0x1F01FF)
     $signedIn = New-Object 'Collections.Generic.Dictionary[string,IntPtr]'; $signedIn[$sid.Value] = $me.Token
     $opened = New-Object Collections.Generic.List[string]
-    $tries = $rules.Prove($rules.Walk(@($folder) * 3000), $signedIn, $opened)
+    $tries = $rules.Prove($rules.Start(@($folder) * 3000), $signedIn, $opened)
     Remove-Job $busy -Force
     ConvertTo-Json @{ tries = $tries; open = @($opened -like '*open.txt').Count; busy = @($opened -like '*busy.txt').Count }`], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
@@ -87,7 +90,7 @@ test("a folder that another program has locked passes only if the accounts canno
     function Test-Locked($Tokens) {
       $rules = New-Object Wla.Rules @($me.User.Value), @(), @(), @()
       $signedIn = New-Object 'Collections.Generic.Dictionary[string,IntPtr]'; $Tokens | ForEach-Object { $signedIn["$_"] = $_ }
-      [void]$rules.Prove($rules.Walk(@($folder)), $signedIn, (New-Object Collections.Generic.List[string]))
+      [void]$rules.Prove($rules.Start(@($folder)), $signedIn, (New-Object Collections.Generic.List[string]))
       "$($rules.Locked.Count) $($rules.Problems.Count)"
     }
     Test-Locked $refused
@@ -101,7 +104,7 @@ test("a folder that another program has locked passes only if the accounts canno
   assert.deepEqual(run.stdout.trim().split(/\r?\n/), ["0 0", "1 0", "0 1"]);
 });
 
-const administrator = spawnSync("net.exe", ["session"]).status === 0;
+// Not from Git Bash, which switches on the backup right for every program it starts
 test("a folder that is closed even to administrators and SYSTEM is still walked", { skip: administrator ? false : "NOT TESTED: run this in an administrator window" }, (t) => {
   const folder = join(testFolder(t), "closed");
   mkdirSync(folder);
@@ -118,9 +121,9 @@ test("a folder that is closed even to administrators and SYSTEM is still walked"
     try { [void][IO.Directory]::GetFiles($folder); 'open' } catch [UnauthorizedAccessException] { 'closed' }
     $rules = New-Object Wla.Rules @('S-1-5-20'), @(), @(), @()
     $rules.Entries['Closed'] = [Wla.Entry[]]@(New-Object Wla.Entry 'S-1-5-20', $true, 0x1F01FF)
-    foreach ($item in $rules.Walk(@($folder))) {
-      [void]$rules.Fix($item, $false)
-      "$(Split-Path $item.Path -Leaf) $(@([Wla.Native]::ReadPermissions($item.Path).DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -eq 'S-1-5-20' -and $_.AceType -eq 'AccessDenied' }).Count)"
+    [void]$rules.Fix($rules.Start(@($folder)), $false)
+    foreach ($path in $folder, "$folder\\inside.txt") {
+      "$(Split-Path $path -Leaf) $(@([Wla.Native]::ReadPermissions($path).DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -eq 'S-1-5-20' -and $_.AceType -eq 'AccessDenied' }).Count)"
     }
     "problems $($rules.Problems.Count)"
     } finally { icacls $folder /reset /T /Q | Out-Null }`], { encoding: "utf8" });
